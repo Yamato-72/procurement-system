@@ -2341,6 +2341,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 total: inventory.filter(i => !isTicket(i)).length, // チケットは物ではないので数えない
                 waiting: inventory.filter(i => i.status === '入庫待ち').length,
                 pendingInspection: inventory.filter(i => i.status === '検品待ち').length,
+                inspectValue,
                 inStock: inStockItems.length,
                 inStockValue: inStockValue,
                 allocated: allocatedItems.length,
@@ -2740,7 +2741,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                         <div>
                                             <p class="text-blue-700 dark:text-blue-300 text-xs sm:text-sm">在庫総額（棚卸し用）</p>
                                             <p class="text-lg sm:text-xl font-bold text-blue-700 dark:text-blue-300">¥${summary.stocktakeValue.toLocaleString()}</p>
-                                            <p class="text-xs text-blue-600 dark:text-blue-400 mt-1">在庫中 ¥${summary.inStockValue.toLocaleString()} / 引当済 ¥${summary.allocatedValue.toLocaleString()}</p>
+                                            <p class="text-xs text-blue-600 dark:text-blue-400 mt-1">在庫中 ¥${summary.inStockValue.toLocaleString()} / 引当済 ¥${summary.allocatedValue.toLocaleString()}${summary.inspectValue ? ` / 検品待ち ¥${summary.inspectValue.toLocaleString()}` : ''}</p>
                                         </div>
                                         <p class="text-xs sm:text-sm text-blue-600 dark:text-blue-400">${summary.stocktakeCount}件</p>
                                     </div>
