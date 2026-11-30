@@ -117,8 +117,32 @@ a.cell:focus-visible{outline:2px solid var(--y);outline-offset:4px;border-radius
 .key.hit{transform:translateY(-4px);box-shadow:inset 0 1px 0 var(--hl),inset 0 -3px 0 rgba(0,0,0,.12),0 10px 0 var(--d),0 22px 26px -8px rgba(0,0,0,.4)}
 
 /* 小窓（Chromeの新しいタブのカレンダー・ドライブ欄のような箱）＋翻訳 */
-.wid{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:16px;margin-top:22px;align-items:start}
-@media (max-width:1100px){.wid{grid-template-columns:1fr 1fr}.wid .tr{grid-column:1/-1}}
+.wid{display:grid;grid-template-columns:repeat(var(--cols,3),1fr);gap:16px;margin-top:22px;align-items:start}
+@media (max-width:1100px){.wid{--cols:2!important}}
+.wid .box[hidden]{display:none}
+/* 小窓を選ぶ */
+.wpick{position:relative;display:flex;justify-content:flex-end;margin-top:8px}
+.wpick>button{background:none;border:0;color:var(--mute);font-size:11px;padding:4px 6px;border-radius:6px}
+.wpick>button:hover{color:var(--ink);background:#e6e3dc}
+.wpick .menu{position:absolute;right:0;bottom:30px;z-index:15;background:#f4f3ef;border-radius:14px;padding:8px;box-shadow:0 1px 0 #fff inset,0 18px 30px -14px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.06);min-width:190px;animation:popin .2s var(--ease)}
+.wpick .menu[hidden]{display:none}
+.wpick label{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;font-size:13px;cursor:pointer}
+.wpick label:hover{background:#e6e3dc}
+.wpick input{accent-color:var(--ink);width:15px;height:15px}
+/* 納期の小窓 */
+.nk .in{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;padding:10px 12px;font-size:12px;color:var(--mute)}
+.nk select,.nk input[type=date]{font:inherit;font-size:13px;color:var(--ink);background:#fff;border:1px solid #dedad1;border-radius:8px;padding:5px 8px;min-width:0}
+.nk .seg{display:inline-flex;background:#e6e3dc;border-radius:999px;padding:2px;justify-self:start}
+.nk .seg button{border:0;background:transparent;font-size:12px;font-weight:700;color:var(--mute);padding:4px 12px;border-radius:999px;transition:background .15s,color .15s}
+.nk .seg button[aria-pressed="true"]{background:var(--ink);color:#f4f3ef}
+.nk .res{border-top:1px dashed #d6d3cb;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.nk .res .s{font-size:11px;color:var(--mute)}
+.nk .res .d{font-family:'IBM Plex Mono',monospace;font-size:15px;font-weight:600}
+.nk .res .ar{color:var(--mute)}
+.nk .res .arr .d{font-size:19px}
+.nk .warn{margin:0 12px 10px;font-size:11px;border-radius:8px;padding:6px 9px;background:#fff4cc;color:#7a5b00}
+.nk .warn.bad{background:#fde3dc;color:#9b2f18}
+.nk .warn[hidden]{display:none}
 /* 翻訳の小窓 */
 .tr .langs{display:flex;gap:4px}
 .box.tr .langs button{font-size:11px;font-weight:700;color:var(--mute);background:transparent;border:0;border-radius:999px;padding:3px 9px;transition:background .15s,color .15s}
@@ -252,12 +276,21 @@ a.row2:hover{background:#fff}
       </a>
     </div>
     <div class="wid" id="wid" hidden>
-      <div class="box"><div class="hd"><b>カレンダー</b><a href="https://calendar.google.com/" target="_blank" rel="noopener">開く →</a></div><div class="bd" id="cal"></div></div>
-      <div class="box"><div class="hd"><b>ドライブ</b><a href="https://drive.google.com/drive/recent" target="_blank" rel="noopener">もっと見る →</a></div><div class="bd" id="files"></div></div>
-      <div class="box tr"><div class="hd"><b>翻訳</b><span class="langs" id="trLangs" role="group" aria-label="訳す先"><button type="button" data-l="en" aria-pressed="false">英語</button><button type="button" data-l="zh-CN" aria-pressed="false">中国語</button><button type="button" data-l="ja" aria-pressed="false">日本語</button></span></div>
+      <div class="box" data-w="cal"><div class="hd"><b>カレンダー</b><a href="https://calendar.google.com/" target="_blank" rel="noopener">開く →</a></div><div class="bd" id="cal"></div></div>
+      <div class="box" data-w="drive"><div class="hd"><b>ドライブ</b><a href="https://drive.google.com/drive/recent" target="_blank" rel="noopener">もっと見る →</a></div><div class="bd" id="files"></div></div>
+      <div class="box nk" data-w="nouki"><div class="hd"><b>納期</b><a href="https://yamato-72.github.io/ys-tools/deliverytime.html" target="_blank" rel="noopener">くわしく →</a></div>
+        <div class="bd"><div class="in">
+          <span>発注日</span><input type="date" id="nkOrder" aria-label="発注日">
+          <span>製品</span><select id="nkProd" aria-label="製品"></select>
+          <span>輸送</span><span class="seg" id="nkMode" role="group" aria-label="輸送"><button type="button" data-m="sea" aria-pressed="true">船</button><button type="button" data-m="air" aria-pressed="false">エア</button></span>
+        </div>
+        <div class="res"><div><div class="s">集荷</div><div class="d" id="nkPick">—</div></div><span class="ar">→</span><div class="arr"><div class="s">到着の目安</div><div class="d" id="nkArr">—</div></div></div>
+        <div class="warn" id="nkWarn" hidden></div></div></div>
+      <div class="box tr" data-w="tr"><div class="hd"><b>翻訳</b><span class="langs" id="trLangs" role="group" aria-label="訳す先"><button type="button" data-l="en" aria-pressed="false">英語</button><button type="button" data-l="zh-CN" aria-pressed="false">中国語</button><button type="button" data-l="ja" aria-pressed="false">日本語</button></span></div>
         <div class="bd"><textarea id="trIn" rows="3" placeholder="ここに貼るとすぐ訳します（日本語→英語、それ以外→日本語）" aria-label="訳したい文"></textarea>
         <div class="out" id="trOut" aria-live="polite"><span class="ph">訳がここに出ます</span><button type="button" class="cp" id="trCp" hidden aria-label="訳をコピー" title="コピー"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></div></div></div>
     </div>
+    <div class="wpick" id="wpick" hidden><button type="button" id="wpickBtn" aria-expanded="false">小窓を選ぶ</button><div class="menu" id="wpickMenu" hidden></div></div>
   </div>
 
   <div class="bottom mono">
@@ -266,6 +299,7 @@ a.row2:hover{background:#fff}
   </div>
 </div>
 
+<script src="https://yamato-72.github.io/ys-tools/nouki-rules.js"></script>
 <script>
 const IS_TEST = new URLSearchParams(location.search).has('test');
 const INV_ID = IS_TEST ? '1VwfwgSgfCN3CsO-L2kwtfqggy5sW9eMIGW8bGczxcFE' : '1-Sv1ci9aQ80d5U42lTa2_eWfDCpsp2HESIOpHkOaxQQ';
@@ -539,8 +573,8 @@ async function loadCalendar(token) {
 async function loadWidgets(token) {
   try {
     const email = String((await whoAmI(token)) || '').toLowerCase();
-    if (!email.endsWith(COMPANY_DOMAIN)) { $('wid').hidden = true; return; }
-    $('wid').hidden = false;
+    if (!email.endsWith(COMPANY_DOMAIN)) { $('wid').hidden = true; $('wpick').hidden = true; return; }
+    $('wid').hidden = false; $('wpick').hidden = false; applyWidgets();
     await Promise.all([loadFiles(token).catch(e => console.error(e)), loadCalendar(token).catch(e => console.error(e))]);
   } catch (e) { console.error(e); $('wid').hidden = true; }
 }
@@ -582,6 +616,66 @@ $('trLangs').addEventListener('click', e => {
 trCp.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(trText); trCp.classList.add('ok'); setTimeout(() => trCp.classList.remove('ok'), 1200); } catch (e) {}
 });
+
+/* ---------- 小窓を選ぶ（カレンダー・ドライブ・納期・翻訳。この端末に覚えておく） ---------- */
+const WIDGETS = [['cal', 'カレンダー'], ['drive', 'ドライブ'], ['nouki', '納期'], ['tr', '翻訳']];
+const WKEY = 'ysnavi.widgets';
+function shownWidgets() {
+  try { const v = JSON.parse(localStorage.getItem(WKEY)); if (Array.isArray(v)) return v; } catch (e) {}
+  return WIDGETS.map(w => w[0]); // はじめは全部
+}
+function applyWidgets() {
+  const on = shownWidgets();
+  document.querySelectorAll('#wid .box[data-w]').forEach(b => { b.hidden = !on.includes(b.dataset.w); });
+  const n = on.length;
+  $('wid').style.setProperty('--cols', n >= 4 ? 2 : Math.max(n, 1)); // 4つなら2×2、3つ以下は横一列
+  $('wpickMenu').innerHTML = WIDGETS.map(([k, l]) => `<label><input type="checkbox" value="${k}" ${on.includes(k) ? 'checked' : ''}>${l}</label>`).join('');
+}
+$('wpickMenu').addEventListener('change', () => {
+  const on = [...$('wpickMenu').querySelectorAll('input:checked')].map(i => i.value);
+  try { localStorage.setItem(WKEY, JSON.stringify(on)); } catch (e) {}
+  applyWidgets();
+});
+$('wpickBtn').addEventListener('click', e => { e.stopPropagation(); const m = $('wpickMenu'); m.hidden = !m.hidden; $('wpickBtn').setAttribute('aria-expanded', String(!m.hidden)); });
+document.addEventListener('click', e => { if (!$('wpickMenu').hidden && !e.target.closest('#wpick')) { $('wpickMenu').hidden = true; $('wpickBtn').setAttribute('aria-expanded', 'false'); } });
+
+/* ---------- 納期の小窓（計算は納期ナビと同じ決まりごと nouki-rules.js を使う） ---------- */
+(function () {
+  const R = window.NOUKI;
+  if (!R) { document.querySelector('.box.nk .bd').innerHTML = '<div class="empty">納期の決まりごとが読めませんでした</div>'; return; }
+  const DOWJ = ['日', '月', '火', '水', '木', '金', '土'];
+  const pd = v => { const [y, m, d] = String(v).split('-').map(Number); return y && m && d ? new Date(y, m - 1, d) : null; };
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const md = d => `${d.getMonth() + 1}/${d.getDate()}(${DOWJ[d.getDay()]})`;
+  const HOLS = R.HOLIDAYS.map(h => ({ name: h.name, s: pd(h.start), e: pd(h.end) })).filter(h => h.s && h.e);
+  const inHol = d => HOLS.find(h => d >= h.s && d <= h.e) || null;
+  const WH = new Set([...R.JP_HOLIDAYS, ...R.NEWYEAR_BREAK]);
+  const closed = d => d.getDay() === 0 || d.getDay() === 6 || WH.has(iso(d));
+  let mode = 'sea';
+  const prod = $('nkProd');
+  prod.innerHTML = R.PRODUCTS.filter(p => p.name !== '手動入力').map((p, i) => `<option value="${i}">${esc(p.name)}（${p.days}営業日）</option>`).join('');
+  $('nkOrder').value = iso(new Date());
+  function calc() {
+    const start = pd($('nkOrder').value), p = R.PRODUCTS[+prod.value];
+    if (!start || !p) return;
+    // 集荷：発注日の翌日から、日曜と中国の連休を除いて所要日数ぶん数える（納期ナビの初期設定と同じ）
+    const cur = new Date(start); let n = 0, g = 0, holDays = 0;
+    while (n < p.days && g++ < 5000) { cur.setDate(cur.getDate() + 1); if (cur.getDay() === 0) continue; if (inHol(cur)) { holDays++; continue; } n++; }
+    const pick = new Date(cur), raw = new Date(pick); raw.setDate(raw.getDate() + R.TRANSIT[mode]);
+    const arr = new Date(raw); while (closed(arr)) arr.setDate(arr.getDate() + 1); // 配送休なら翌営業日
+    $('nkPick').textContent = md(pick); $('nkArr').textContent = md(arr);
+    const w = $('nkWarn'), hit = HOLS.filter(h => h.e >= start && h.s <= pick);
+    if (hit.length) { w.className = 'warn bad'; w.textContent = `${hit.map(h => h.name).join('・')}に重なり、集荷が${holDays}日ぶん後ろ倒しです`; w.hidden = false; }
+    else {
+      const soon = HOLS.filter(h => { const d = (h.s - start) / 864e5; return d >= 0 && d <= 60; }).sort((a, b) => a.s - b.s)[0];
+      if (soon) { w.className = 'warn'; w.textContent = `${soon.name}まであと${Math.round((soon.s - start) / 864e5)}日。集荷が混み合いやすい時期です`; w.hidden = false; }
+      else w.hidden = true;
+    }
+  }
+  prod.addEventListener('change', calc); $('nkOrder').addEventListener('input', calc);
+  $('nkMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; $('nkMode').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); calc(); });
+  calc();
+})();
 loadNumbers(); loadAnkan();
 let last = Date.now();
 setInterval(() => { if (document.visibilityState === 'visible') { last = Date.now(); loadNumbers(); loadAnkan(); } }, 5 * 60000);
