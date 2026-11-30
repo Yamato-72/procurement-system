@@ -116,8 +116,25 @@ a.cell:focus-visible{outline:2px solid var(--y);outline-offset:4px;border-radius
 .key.dim{opacity:.25}
 .key.hit{transform:translateY(-4px);box-shadow:inset 0 1px 0 var(--hl),inset 0 -3px 0 rgba(0,0,0,.12),0 10px 0 var(--d),0 22px 26px -8px rgba(0,0,0,.4)}
 
-/* 和田さんだけの小窓（Chromeの新しいタブのカレンダー・ドライブ欄のような箱） */
-.wid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px;align-items:start}
+/* 小窓（Chromeの新しいタブのカレンダー・ドライブ欄のような箱）＋翻訳 */
+.wid{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:16px;margin-top:22px;align-items:start}
+@media (max-width:1100px){.wid{grid-template-columns:1fr 1fr}.wid .tr{grid-column:1/-1}}
+/* 翻訳の小窓 */
+.tr .langs{display:flex;gap:4px}
+.box.tr .langs button{font-size:11px;font-weight:700;color:var(--mute);background:transparent;border:0;border-radius:999px;padding:3px 9px;transition:background .15s,color .15s}
+.box.tr .langs button:hover{color:var(--ink)}
+.box.tr .langs button[aria-pressed="true"]{background:var(--ink);color:#f4f3ef}
+.tr textarea{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;font:inherit;font-size:13px;line-height:1.6;padding:10px 12px;min-height:64px;max-height:180px;color:var(--ink)}
+.tr textarea::placeholder{color:#a3a198}
+.tr .out{position:relative;border-top:1px dashed #d6d3cb;padding:10px 40px 10px 12px;font-size:13px;line-height:1.6;min-height:44px;white-space:pre-wrap;word-break:break-word;transition:opacity .2s}
+.tr .out.wait{opacity:.45}
+.tr .out .ph{color:#a3a198}
+.tr .out .er{color:#b4442f;font-size:12px}
+.tr .cp{position:absolute;right:8px;top:8px;width:28px;height:28px;border-radius:8px;border:0;background:transparent;color:var(--mute);display:grid;place-items:center;transition:background .15s,color .15s}
+.tr .cp:hover{background:#e6e3dc;color:var(--ink)}
+.tr .cp[hidden]{display:none}
+.tr .cp svg{width:15px;height:15px}
+.tr .cp.ok{color:#1f9d61}
 .wid[hidden]{display:none}
 .box{background:#e3e0d8;border-radius:16px;padding:12px 8px 8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
 .box .hd{display:flex;justify-content:space-between;align-items:center;padding:0 8px 10px}
@@ -237,6 +254,9 @@ a.row2:hover{background:#fff}
     <div class="wid" id="wid" hidden>
       <div class="box"><div class="hd"><b>カレンダー</b><a href="https://calendar.google.com/" target="_blank" rel="noopener">開く →</a></div><div class="bd" id="cal"></div></div>
       <div class="box"><div class="hd"><b>ドライブ</b><a href="https://drive.google.com/drive/recent" target="_blank" rel="noopener">もっと見る →</a></div><div class="bd" id="files"></div></div>
+      <div class="box tr"><div class="hd"><b>翻訳</b><span class="langs" id="trLangs" role="group" aria-label="訳す先"><button type="button" data-l="en" aria-pressed="false">英語</button><button type="button" data-l="zh-CN" aria-pressed="false">中国語</button><button type="button" data-l="ja" aria-pressed="false">日本語</button></span></div>
+        <div class="bd"><textarea id="trIn" rows="3" placeholder="ここに貼るとすぐ訳します（日本語→英語、それ以外→日本語）" aria-label="訳したい文"></textarea>
+        <div class="out" id="trOut" aria-live="polite"><span class="ph">訳がここに出ます</span><button type="button" class="cp" id="trCp" hidden aria-label="訳をコピー" title="コピー"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></div></div></div>
     </div>
   </div>
 
@@ -524,6 +544,44 @@ async function loadWidgets(token) {
     await Promise.all([loadFiles(token).catch(e => console.error(e)), loadCalendar(token).catch(e => console.error(e))]);
   } catch (e) { console.error(e); $('wid').hidden = true; }
 }
+
+/* ---------- 翻訳の小窓（AN-KANの翻訳窓口を通してGoogle翻訳を使う） ---------- */
+const TRANSLATE_API = 'https://an-kan-47228502594.asia-southeast1.run.app/api/translate';
+const trIn = $('trIn'), trOut = $('trOut'), trCp = $('trCp');
+let trPick = null, trTimer = null, trSeq = 0, trText = '';
+const hasKana = t => /[\u3040-\u30ff]/.test(t);
+const trTarget = t => trPick || (hasKana(t) ? 'en' : 'ja'); // 選んでいなければ：日本語→英語、それ以外→日本語
+function trMark(t) { document.querySelectorAll('#trLangs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === t))); }
+function trShow(html) { trOut.innerHTML = html; trOut.appendChild(trCp); }
+async function translateNow() {
+  const text = trIn.value.trim();
+  if (!text) { trCp.hidden = true; trMark(trPick); trShow('<span class="ph">訳がここに出ます</span>'); return; }
+  const target = trTarget(text); trMark(target);
+  const token = savedToken();
+  if (!token) { trCp.hidden = true; trShow('<span class="er">右上からログインすると使えます</span>'); return; }
+  const my = ++trSeq; trOut.classList.add('wait');
+  try {
+    const r = await fetch(TRANSLATE_API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ text, target }) });
+    const j = await r.json().catch(() => ({}));
+    if (my !== trSeq) return; // 打っている途中の古い結果は捨てる
+    if (!r.ok) { trCp.hidden = true; trShow(`<span class="er">${esc(j.error || '翻訳に失敗しました')}</span>`); return; }
+    trText = j.text || ''; trCp.hidden = !trText; trShow(esc(trText));
+  } catch (e) { if (my === trSeq) { trCp.hidden = true; trShow('<span class="er">つながりませんでした。少しして試してください</span>'); } }
+  finally { if (my === trSeq) trOut.classList.remove('wait'); }
+}
+trIn.addEventListener('input', () => {
+  trIn.style.height = 'auto'; trIn.style.height = Math.min(trIn.scrollHeight, 180) + 'px';
+  clearTimeout(trTimer); trTimer = setTimeout(translateNow, 700);
+});
+trIn.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); clearTimeout(trTimer); translateNow(); } });
+$('trLangs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  trPick = trPick === b.dataset.l ? null : b.dataset.l; // もう一度押すと「おまかせ」に戻る
+  trMark(trPick); if (trIn.value.trim()) translateNow();
+});
+trCp.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(trText); trCp.classList.add('ok'); setTimeout(() => trCp.classList.remove('ok'), 1200); } catch (e) {}
+});
 loadNumbers(); loadAnkan();
 let last = Date.now();
 setInterval(() => { if (document.visibilityState === 'visible') { last = Date.now(); loadNumbers(); loadAnkan(); } }, 5 * 60000);
