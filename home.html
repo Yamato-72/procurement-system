@@ -429,8 +429,9 @@ async function loadAnkan() {
   } catch (e) { /* AN-KANが読めなくても入口としては使える */ }
 }
 
-/* ---------- 和田さんだけの小窓：カレンダー（今日のこれから）とドライブ（最近のファイル） ---------- */
-const OWNER = 'toshihiro.wada8010@yamato-signage.com';
+/* ---------- 小窓：カレンダー（今日のこれから）とドライブ（最近のファイル） ---------- */
+/*   ログインした本人のカレンダー・ドライブを出す（社内アカウントなら全員。2026-11-30〜） */
+const COMPANY_DOMAIN = '@yamato-signage.com';
 const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const FILE_COLOR = { document: '#3b6fd4', spreadsheet: '#1f9d61', presentation: '#e0a100', pdf: '#d2463a', image: '#8b5cf6', video: '#c2410c', script: '#3b82f6' };
 const FILE_ICON = {
@@ -517,7 +518,8 @@ async function loadCalendar(token) {
 }
 async function loadWidgets(token) {
   try {
-    if ((await whoAmI(token)) !== OWNER) { $('wid').hidden = true; return; }
+    const email = String((await whoAmI(token)) || '').toLowerCase();
+    if (!email.endsWith(COMPANY_DOMAIN)) { $('wid').hidden = true; return; }
     $('wid').hidden = false;
     await Promise.all([loadFiles(token).catch(e => console.error(e)), loadCalendar(token).catch(e => console.error(e))]);
   } catch (e) { console.error(e); $('wid').hidden = true; }
