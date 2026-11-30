@@ -2619,7 +2619,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                 <div class="summary-card p-3 sm:p-4 border-t-2 border-t-blue-500">
                                     <p class="text-slate-500 dark:text-slate-400 text-xs sm:text-sm font-medium">出庫済</p>
                                     <p class="tabular text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1">${summary.shipped.toLocaleString()}</p>
-                                    <p class="text-[10px] text-slate-400 mt-1">履歴を含む${summary.tickets ? `・チケット${summary.tickets}件は除く` : ''}</p>
+                                    <p class="text-[10px] text-slate-400 mt-1">履歴を含む${summary.tickets ? `・チケット${summary.tickets}件は除く <button type="button" onclick="archiveTickets()" class="ml-1 underline hover:text-slate-700 dark:hover:text-slate-200" title="サービスチケットは物ではないので、在庫の一覧から外してアーカイブへ移します">アーカイブへ移す</button>` : ''}</p>
                                 </div>
                                 <div class="summary-card p-3 sm:p-4 border-t-2 border-t-red-500">
                                     <p class="text-slate-500 dark:text-slate-400 text-xs sm:text-sm font-medium">不良品</p>
@@ -5950,6 +5950,33 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 // 失敗したらメモリ上の変更を戻す
                 inventory.push(item);
                 archivedInventory = archivedInventory.filter(i => String(i.id) !== String(id));
+                renderMain();
+            }
+        }
+
+        // サービスチケット（TSの0円チケット）を、まとめてアーカイブへ移す
+        //   2026-11-30〜 新しいチケットは発行と同時にアーカイブに入る。これは以前のチケットを片付ける用
+        async function archiveTickets() {
+            const tickets = inventory.filter(isTicket);
+            if (!tickets.length) return;
+            if (!archiveLoaded) {
+                alert('アーカイブシートの読み込みが完了していません。ページを再読み込みしてからもう一度お試しください。');
+                return;
+            }
+            if (!confirm(`サービスチケット ${tickets.length}件をアーカイブへ移します。\n（物ではないので在庫の一覧から外すだけです。支払ナビの販売案件などのつながりは変わりません）`)) return;
+            const ids = new Set(tickets.map(i => String(i.id)));
+            archivedInventory.push(...tickets);
+            inventory = inventory.filter(i => !ids.has(String(i.id)));
+            try {
+                await saveData();
+                renderMain();
+                showStatus(`✅ チケット ${tickets.length}件をアーカイブへ移しました`);
+                setTimeout(() => showStatus(''), 2500);
+            } catch (e) {
+                console.error('チケットのアーカイブに失敗:', e);
+                alert('保存に失敗しました。もう一度お試しください。');
+                inventory.push(...tickets);
+                archivedInventory = archivedInventory.filter(i => !ids.has(String(i.id)));
                 renderMain();
             }
         }
