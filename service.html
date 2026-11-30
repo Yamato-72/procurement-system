@@ -79,6 +79,9 @@
         const SPREADSHEET_ID = '1-Sv1ci9aQ80d5U42lTa2_eWfDCpsp2HESIOpHkOaxQQ'; // 在庫データ（在庫ナビと同じ）
         const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
         const SHEET_NAME = '在庫';
+        // チケットは物ではないので、発行したら最初からアーカイブに入れる（在庫の一覧に出さない。2026-11-30〜）
+        //   支払ナビの販売案件・AN-KAN・ダッシュボードはアーカイブも読むので、つながりはそのまま
+        const TICKET_SHEET = '在庫アーカイブ';
         const TS_FLOOR = 73; // TS-0073が既存の最新。以降TS-0074〜
 
         let tokenClient, gapiInited = false, gisInited = false, accessToken = null;
@@ -141,11 +144,17 @@
 
         // ---- 次のTS番号（在庫の出庫接頭辞K・出庫番号L からTSの最大+1）----
         async function computeNextTicketNumber() {
-            const resp = await gapi.client.sheets.spreadsheets.values.get({
-                spreadsheetId: SPREADSHEET_ID,
-                range: `${SHEET_NAME}!K2:L`, // K=出庫接頭辞, L=出庫番号
-            });
-            const rows = resp.result.values || [];
+            // 在庫とアーカイブの両方を見る（チケットはアーカイブに入るため）
+            let rows = [];
+            for (const sh of [SHEET_NAME, TICKET_SHEET]) {
+                try {
+                    const resp = await gapi.client.sheets.spreadsheets.values.get({
+                        spreadsheetId: SPREADSHEET_ID,
+                        range: `${sh}!K2:L`, // K=出庫接頭辞, L=出庫番号
+                    });
+                    rows = rows.concat(resp.result.values || []);
+                } catch (e) { if (sh === SHEET_NAME) throw e; }
+            }
             let maxNum = TS_FLOOR;
             rows.forEach(r => {
                 if ((r[0] || '').toUpperCase() === 'TS') {
@@ -217,7 +226,7 @@
             try {
                 await gapi.client.sheets.spreadsheets.values.append({
                     spreadsheetId: SPREADSHEET_ID,
-                    range: `${SHEET_NAME}!A:Q`,
+                    range: `${TICKET_SHEET}!A:Q`, // 発行と同時にアーカイブへ
                     valueInputOption: 'RAW',
                     insertDataOption: 'INSERT_ROWS',
                     resource: { values: [row] },
