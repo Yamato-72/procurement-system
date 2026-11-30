@@ -4086,7 +4086,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 <div class="bg-white dark:bg-slate-800 rounded-xl shadow-xl w-full max-w-4xl max-h-[88vh] flex flex-col">
                     <div class="p-4 border-b dark:border-slate-700">
                         <h3 class="text-lg font-bold dark:text-white">保証一覧の取り込み（${rows.length}件）</h3>
-                        <p class="text-xs text-slate-500 mt-1">販売原価の各ADに「保証の種類・終わり日」${rows.some(r => r.fee) ? '・保証料' : ''}を入れます。注意の付いた行も取り込み、終わり日は空のままにします。保証料の列が無いときは、今入っている保証料を消しません。</p>
+                        <p class="text-xs text-slate-500 mt-1">販売原価の各ADに「保証の種類・終わり日」${rows.some(r => r.fee) ? '・保証料' : ''}を入れます。一覧が空のところ（終わり日が分からない行など）は、今入っている値を消さずに残します。何度取り込んでも大丈夫です。</p>
                     </div>
                     <div class="overflow-auto flex-1">
                         <table class="w-full text-sm">
