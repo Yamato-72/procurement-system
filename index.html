@@ -4130,8 +4130,11 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 const today = new Date().toISOString().split('T')[0];
                 warrantyImportRows.forEach(x => {
                     const hit = rowOf[x.pn];
+                    // 一覧が空のところは、今入っている値を消さない（種類・保証料・終わり日とも）
                     const fee = x.fee || (hit ? hit.r[6] || '' : '');
-                    if (hit) data.push({ range: `販売案件売上!F${hit.idx}:H${hit.idx}`, values: [[x.type, fee === '' ? '' : parseFloat(fee), x.end]] });
+                    const type = x.type || (hit ? hit.r[5] || '' : '');
+                    const end = x.end || (hit ? hit.r[7] || '' : '');
+                    if (hit) data.push({ range: `販売案件売上!F${hit.idx}:H${hit.idx}`, values: [[type, fee === '' ? '' : parseFloat(fee), end]] });
                     else appends.push([x.pn, '', today, '', '', x.type, x.fee || '', x.end, '', '']);
                 });
                 if (data.length) await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.batchUpdate({
