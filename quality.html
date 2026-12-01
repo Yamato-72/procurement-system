@@ -57,6 +57,19 @@ label{display:block;font-size:14px;font-weight:700;margin-bottom:4px}
 input,select,textarea{font:inherit;font-size:16px;width:100%;padding:9px 10px;border:1.5px solid color-mix(in srgb,var(--ink) 35%,transparent);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:96px}
 .f{margin-bottom:12px}
+/* 写真 */
+.phs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.phs:empty{display:none}
+.ph{position:relative;width:84px;height:84px;border-radius:10px;overflow:hidden;background:var(--panel);animation:phin .25s ease}
+@keyframes phin{from{opacity:0;transform:scale(.9)}}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph button{position:absolute;top:4px;right:4px;min-height:0;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:14px;line-height:24px}
+.phrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.phadd{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:700;min-height:44px;padding:8px 14px;border-radius:8px;border:2px solid var(--ink);cursor:pointer;background:var(--bg)}
+.phadd:hover{background:var(--panel)}
+.phto{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--sub)}
+.phto input{width:8.5em;padding:6px 8px;font-size:15px;font-family:ui-monospace,monospace}
+.need{color:var(--red);font-weight:700;font-size:13px}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{min-width:72px}
 .seg button.on{background:var(--ink);color:var(--bg)}
@@ -219,7 +232,13 @@ document.addEventListener('DOMContentLoaded',()=>{try{const m=JSON.parse(localSt
   <div id="w-ng" class="hide"><div class="f hide" id="w-ngi"><label>NGだった項目（タップで選ぶ）</label><div class="chips" id="r-ngi"></div></div><div class="grid2">
    <div class="f"><label for="r-sym">症状（くわしく）</label><input id="r-sym" list="dl-sym" placeholder="同じ症状は同じ言葉で"></div>
    <div class="f"><label for="r-c">原因</label><select id="r-c"></select></div></div>
-   <div class="f"><label for="r-ph">写真URL（Googleフォト）</label><input id="r-ph" inputmode="url"></div></div>
+   </div>
+  <div class="f"><label>写真 <span id="ph-need"></span></label>
+   <div class="phs" id="ph-list"></div>
+   <div class="phrow"><label class="phadd"><input type="file" id="ph-in" accept="image/*" multiple hidden>📷 写真を付ける</label>
+    <span class="phto">保存先 <input id="ph-to" autocomplete="off" placeholder="AD-1776" aria-label="写真の保存先（案件番号）"></span></div>
+   <div id="ph-info" style="font-size:13px;color:var(--sub);margin-top:4px">その案件のドライブフォルダ「品質写真」に入ります。修理のときはTS番号に打ち直してください。</div>
+   <input type="hidden" id="r-ph"></div>
   <div class="f"><label for="r-act">処置・確認したこと</label><input id="r-act" placeholder="通電確認"></div>
   <div class="f"><label for="r-n">備考</label><input id="r-n"></div>
   <label class="chk hide" id="w-st"><input type="checkbox" id="r-st" checked><span id="r-st-t"></span></label>
@@ -440,6 +459,34 @@ document.addEventListener('click',e=>{
 });
 const row=(x,o)=>Object.assign({d:TODAY,s:x.s,o:x.o,sup:x.sup,p:x.p,t:'',sym:'',cause:'',act:'',res:'',cls:'',who:who(),photo:'',note:''},o);
 
+// ===== 写真（AN-KANを通して、その案件のドライブフォルダ「品質写真」へ） =====
+const PHOTO_API='https://an-kan-47228502594.asia-southeast1.run.app/api/quality-photo';
+let PH=[];// {data:dataURL}
+const needPhoto=()=>!REC.edit&&(REC.t==='処置・修理'||REC.t==='返却受入'||REC.res==='異常');
+function shrink(file){return new Promise((ok,ng)=>{const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const M=1600,k=Math.min(1,M/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>ng(new Error('この画像は読めませんでした'));im.src=fr.result};fr.onerror=ng;fr.readAsDataURL(file)})}
+function drawPh(){
+ $('ph-list').innerHTML=PH.map((p,i)=>'<div class="ph"><img src="'+p.data+'" alt="写真'+(i+1)+'"><button type="button" data-rm="'+i+'" aria-label="この写真を外す">×</button></div>').join('');
+ $('ph-need').innerHTML=needPhoto()?(PH.length?'<span class="need" style="color:var(--ok)">✓ '+PH.length+'枚</span>':'<span class="need">1枚以上つけてください</span>'):(PH.length?'<span class="src">'+PH.length+'枚</span>':'<span class="src">（任意）</span>');
+}
+$('ph-in').addEventListener('change',async e=>{
+ const fs=[...e.target.files];e.target.value='';
+ for(const f of fs){if(PH.length>=10)break;try{PH.push({data:await shrink(f)})}catch(x){$('tray-t').textContent=x.message}}
+ drawPh();
+});
+$('ph-list').onclick=e=>{const b=e.target.closest('button[data-rm]');if(!b)return;PH.splice(+b.dataset.rm,1);drawPh()};
+$('ph-to').addEventListener('input',()=>{REC.toTouched=true});
+// 保存先の自動：引当先・出庫先があればそれ、無ければ仕入れた案件
+function destOf(x){if(!x)return '';const v=(x.al&&/^[A-Z]+-\d+$/i.test(x.al))?x.al:(x.o&&/^[A-Z]+-\d+$/i.test(x.o)?x.o:'');return v.toUpperCase()}
+async function uploadPhotos(serial,kind,date){
+ const t=gapi.client.getToken();if(!t)throw new Error('ログインし直してください');
+ const to=$('ph-to').value.trim();if(!/^[A-Za-z]+-?\d+$/.test(to))throw new Error('写真の保存先（案件番号）を入れてください。例：AD-1776、TS-0118');
+ busy(true,'写真を保存中…（'+PH.length+'枚）');
+ const r=await fetch(PHOTO_API,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t.access_token},body:JSON.stringify({project:to,serial,kind,date,images:PH.map(p=>({type:'image/jpeg',data:p.data}))})});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j.error||'写真を保存できませんでした');
+ return (j.files||[]).map(f=>f.url);
+}
+
 // ===== 1点を記録 =====
 let REC={};
 function seg(el,opts,cur,cb,bad){el.innerHTML=opts.map(v=>'<button type="button" class="'+(v===cur?'on':'')+(v===bad?' bad':'')+'" data-v="'+esc(v)+'">'+esc(v)+'</button>').join('');el.onclick=e=>{const t=e.target.closest('button');if(t)cb(t.dataset.v)}}
@@ -462,19 +509,23 @@ function drawRec(){
  const c=REC.edit?null:stChange(x);$('w-st').classList.toggle('hide',!c);if(c)$('r-st-t').textContent=c.label;
  $('rec-h').textContent=REC.edit?'途中の行を直す（品質ログ '+REC.edit.row+'行目）':'1点を記録';
  $('r-cancel').classList.toggle('hide',!REC.edit);
+ if(!REC.toTouched)$('ph-to').value=destOf(x);
+ drawPh();
 }
-function openRec(o,go=true){REC={t:o.t||'定期検品',res:o.res??'正常',edit:o.edit||null,ngi:[]};$('r-s').value=o.s||'';const e=o.edit||{};$('r-sym').value=e.sym||'';$('r-c').value=e.cause||'';$('r-ph').value=e.photo||'';$('r-act').value=e.act||(REC.t==='定期検品'?'通電確認':'');$('r-n').value=e.note||'';$('r-st').checked=true;if(go)location.hash='record';drawRec()}
+function openRec(o,go=true){REC={t:o.t||'定期検品',res:o.res??'正常',edit:o.edit||null,ngi:[]};PH=[];$('r-s').value=o.s||'';const e=o.edit||{};$('r-sym').value=e.sym||'';$('r-c').value=e.cause||'';$('r-ph').value=e.photo||'';$('r-act').value=e.act||(REC.t==='定期検品'?'通電確認':'');$('r-n').value=e.note||'';$('r-st').checked=true;if(go)location.hash='record';drawRec()}
 $('r-c').innerHTML=CAUSES.map(c=>'<option value="'+esc(c)+'">'+(c||'（わからない・あとで）')+'</option>').join('');
 $('r-s').addEventListener('input',drawRec);
 $('r-cancel').onclick=()=>{openRec({},false);location.hash='todo'};
 $('frec').addEventListener('submit',e=>{
  e.preventDefault();const sv=$('r-s').value.trim();if(!sv){$('r-s').focus();return}
  const x=findItem(sv);
+ if(needPhoto()&&!PH.length){$('tray-t').textContent=REC.t==='定期検品'?'異常のときは写真を1枚以上つけてください':REC.t+'のときは写真を1枚以上つけてください';$('ph-in').closest('.f').scrollIntoView({behavior:'smooth',block:'center'});return}
  const v={t:REC.t,res:REC.res,sym:symOf(REC.res==='異常'?REC.ngi:[],$('r-sym').value.trim()),cause:$('r-c').value,photo:$('r-ph').value.trim(),act:$('r-act').value.trim(),note:$('r-n').value.trim()};
  if(REC.edit){const r=REC.edit;save(()=>editLog(Object.assign({},r,v,{s0:r.s,s:sv,who:r.who||who()})),'品質ログ '+r.row+'行目を直しました').then(()=>{openRec({},false);location.hash='todo'});return}
  const c=stChange(x),doSt=c&&$('r-st').checked;
  const r=x?row(x,Object.assign({},v,{s:x.s})):row({s:sv,o:'',sup:'',p:''},v);
- save(async()=>{await appendLog([r]);if(doSt)await setStatus([{id:x.id,st:c.st}])},REC.t+'を記録しました：'+sv+(doSt?'（在庫ナビ→'+c.st+'）':'')).then(()=>{openRec({},false);location.hash='todo'});
+ const nPh=PH.length;
+ save(async()=>{if(nPh){const urls=await uploadPhotos(x?x.s:sv,REC.t,TODAY);r.photo=[v.photo].concat(urls).filter(Boolean).join(' ');busy(true,'保存中…')}await appendLog([r]);if(doSt)await setStatus([{id:x.id,st:c.st}])},REC.t+'を記録しました：'+sv+(nPh?'（写真'+nPh+'枚→'+$('ph-to').value.trim().toUpperCase()+'）':'')+(doSt?'（在庫ナビ→'+c.st+'）':'')).then(()=>{openRec({},false);location.hash='todo'});
 });
 
 // ===== 入荷検品 =====
@@ -539,7 +590,7 @@ let OPEN='';
 // 行をタップすると、その製品の品質の記録をすべて開く
 function detail(o){
  const x=o.x,ev=o.ev.slice().reverse();
- const link=u=>/^https:\/\//.test(u)?'<a href="'+esc(u)+'" target="_blank" rel="noopener">写真を見る</a>':'';
+ const link=u=>{const us=String(u||'').split(/\s+/).filter(v=>/^https:\/\//.test(v));return us.map((v,i)=>'<a href="'+esc(v)+'" target="_blank" rel="noopener">📷 写真'+(us.length>1?i+1:'を見る')+'</a>').join('　')};
  const rows=ev.map(e=>'<div style="padding:8px 0;border-top:1px solid var(--line)"><b>'+esc(fmt(e.d))+'</b>　'+esc(e.t||'種別なし')+'　'+(e.res?badge(e.res,e.res==='異常'?'b-ng':e.res==='保留'?'b-hold':'b-ok'):'')+(e.who?'　<span class="src">'+esc(e.who)+'</span>':'')+
   (e.sym?'<div>症状：'+esc(e.sym)+(e.cause?'（'+esc(e.cause)+'）':'')+'</div>':'')+(e.act?'<div>処置：'+esc(e.act)+'</div>':'')+(e.note?'<div>備考：'+esc(e.note)+'</div>':'')+(e.photo?'<div>'+link(e.photo)+'</div>':'')+'</div>').join('');
  return '<tr class="det"><td colspan="10" style="display:block;background:var(--panel);padding:12px 14px">'+
