@@ -40,15 +40,34 @@ button{font:inherit;cursor:pointer}
 /* パネル */
 .panel{background:linear-gradient(#f4f3ef,#ebe9e3);border-radius:22px;padding:24px;box-shadow:inset 0 1px 0 #fff,0 1px 0 #cfccc4,0 26px 44px -26px rgba(0,0,0,.4)}
 
+/* 上の段：黒い窓＋フォルダの棚 */
+.deck{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px;align-items:stretch}
+.shelf{border-radius:14px;background:#e3e0d8;box-shadow:inset 0 1px 3px rgba(0,0,0,.12),inset 0 0 0 1px rgba(0,0,0,.04);padding:14px;display:flex;flex-direction:column;gap:8px}
+.shelf .hd{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.12em;color:var(--mute)}
+.fold{--fc:#d9a441;--fd:#b07f26;position:relative;flex:1;min-height:92px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;padding:14px 14px 12px;border-radius:4px 12px 12px 12px;background:linear-gradient(var(--fc),color-mix(in srgb,var(--fc) 88%,#000));color:#2b2412;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 0 var(--fd),0 10px 18px -12px rgba(0,0,0,.5);transition:transform .2s var(--ease),box-shadow .2s var(--ease);margin-top:10px}
+.fold::before{ /* フォルダのつまみ */
+  content:"";position:absolute;left:0;top:-10px;width:44%;height:14px;border-radius:6px 10px 0 0;background:var(--fc);box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.fold::after{ /* 中の紙 */
+  content:"";position:absolute;left:10px;right:10px;top:-4px;height:16px;border-radius:3px;background:#fbfaf6;box-shadow:0 1px 2px rgba(0,0,0,.15);z-index:-1;transition:transform .25s var(--ease)}
+.fold{isolation:isolate}
+.fold:hover{transform:translateY(-3px);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 0 var(--fd),0 16px 24px -14px rgba(0,0,0,.55)}
+.fold:hover::after{transform:translateY(-6px)}
+.fold:active{transform:translateY(1px)}
+.fold .n{font-weight:800;font-size:16px;line-height:1.25}
+.fold .c{font-size:11px;opacity:.75}
+.fold:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.fold.dim{opacity:.35;filter:saturate(.4)}
+.fold.hit{transform:translateY(-3px);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 0 var(--fd),0 0 0 3px var(--ink)}
+
 /* 黒い窓 */
-.lcd{position:relative;background:#151515;border-radius:14px;padding:22px 26px;display:grid;grid-template-columns:1.15fr repeat(4,1fr);box-shadow:inset 0 2px 10px rgba(0,0,0,.7),inset 0 0 0 1px #000;overflow:hidden}
+.lcd{position:relative;background:#151515;border-radius:14px;padding:22px 24px;display:grid;grid-template-columns:1.25fr repeat(4,1fr);box-shadow:inset 0 2px 10px rgba(0,0,0,.7),inset 0 0 0 1px #000;overflow:hidden}
 .lcd::after{ /* ガラスの映り込み */
   content:"";position:absolute;inset:0;pointer-events:none;border-radius:14px;
   background:linear-gradient(115deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 38%)}
-.cell{padding:0 22px;border-left:1px solid #2a2a2a;display:flex;flex-direction:column;min-width:0}
+.cell{padding:0 16px;border-left:1px solid #2a2a2a;display:flex;flex-direction:column;min-width:0}
 .cell:first-child{border:0;padding-left:0}
 .cell .k{color:#8c8b85}
-.v,.clock{font-family:'Barlow Condensed',sans-serif;font-weight:300;font-size:76px;line-height:1;margin-top:8px;color:#f2f0e8;font-variant-numeric:tabular-nums;transition:color .3s,text-shadow .3s,transform .25s var(--ease)}
+.v,.clock{font-family:'Barlow Condensed',sans-serif;font-weight:300;font-size:68px;line-height:1;margin-top:8px;color:#f2f0e8;font-variant-numeric:tabular-nums;transition:color .3s,text-shadow .3s,transform .25s var(--ease)}
 .v.y{color:var(--y);text-shadow:0 0 18px rgba(255,210,31,.35)}
 .v.r{color:var(--r);text-shadow:0 0 18px rgba(255,74,61,.4)}
 .v.z{color:#4a4945}
@@ -197,6 +216,8 @@ a.row2:hover{background:#fff}
   .gs,.apps .gm{display:none}
   .panel{padding:14px;border-radius:18px}
   .lcd{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px;row-gap:16px}
+  .deck{grid-template-columns:1fr}
+  .fold{min-height:64px}
   .cell{padding:0 12px}
   .cell:first-child{grid-column:1/-1;flex-direction:row;align-items:baseline;gap:12px;border-bottom:1px solid #2a2a2a;padding-bottom:12px}
   .cell:first-child .clock{font-size:44px;margin:0}
@@ -235,12 +256,21 @@ a.row2:hover{background:#fff}
   </div>
 
   <div class="panel">
+    <div class="deck">
     <div class="lcd">
       <div class="cell"><span class="mono k">Time</span><span class="clock" id="clock">--:--</span><span class="s" id="date"></span></div>
       <a class="cell" id="st-pay" href="index.html" target="_blank" rel="noopener"><span class="mono k">支払待ち</span><span class="v z">–</span><span class="s"></span><span class="go">支払ナビ →</span></a>
       <a class="cell" id="st-arr" href="quality.html" target="_blank" rel="noopener"><span class="mono k">入荷 今日・明日</span><span class="v z">–</span><span class="s"></span><span class="go">品質ナビ →</span></a>
       <a class="cell" id="st-insp" href="quality.html" target="_blank" rel="noopener"><span class="mono k">検品まち</span><span class="v z">–</span><span class="s"></span><span class="go">品質ナビ →</span></a>
       <a class="cell" id="st-bad" href="quality.html" target="_blank" rel="noopener"><span class="mono k">不具合・遅れ</span><span class="v z">–</span><span class="s"></span><span class="go">中身を見る →</span></a>
+    </div>
+    <!-- フォルダの棚（よく開くドライブのフォルダ） -->
+    <div class="shelf" aria-label="フォルダ">
+      <div class="hd mono"><span>FOLDER</span></div>
+      <a class="fold" href="https://drive.google.com/drive/folders/1nUpQdTVl-yoFGsABBWu7cos-GkM8DKex" target="_blank" rel="noopener" data-words="取扱説明書 とりせつ 取説 マニュアル 最新版 manual">
+        <span class="n">取扱説明書</span><span class="c">最新版のフォルダ</span>
+      </a>
+    </div>
     </div>
 
     <div class="keys" id="keys">
@@ -325,7 +355,7 @@ function tick() {
 tick(); setInterval(tick, 10000);
 
 /* ---------- キー：数字キー・検索 ---------- */
-const keys = [...document.querySelectorAll('.key')];
+const keys = [...document.querySelectorAll('.key, .fold')]; // フォルダの棚も検索の対象
 // 開き方：ふつうは別タブ。納期ナビだけ小さな別ウィンドウ（横に置いて使う計算機なので）
 function openKey(k) {
   if (k.dataset.win) window.open(k.href, 'ys-nouki', 'popup,width=500,height=940');
