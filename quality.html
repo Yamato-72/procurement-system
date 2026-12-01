@@ -67,6 +67,9 @@ textarea{min-height:96px}
 .phrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .phadd{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:700;min-height:44px;padding:8px 14px;border-radius:8px;border:2px solid var(--ink);cursor:pointer;background:var(--bg)}
 .phadd:hover{background:var(--panel)}
+/* スマホ・タブレット（指で触る画面）では「撮る」「選ぶ」の2つ、パソコンでは「写真を付ける」1つ */
+.tap-only{display:none}
+@media (pointer:coarse){.tap-only{display:inline-flex}.desk-only{display:none}}
 .phto{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--sub)}
 .phto input{width:8.5em;padding:6px 8px;font-size:15px;font-family:ui-monospace,monospace}
 .need{color:var(--red);font-weight:700;font-size:13px}
@@ -235,7 +238,7 @@ document.addEventListener('DOMContentLoaded',()=>{try{const m=JSON.parse(localSt
    </div>
   <div class="f"><label>写真 <span id="ph-need"></span></label>
    <div class="phs" id="ph-list"></div>
-   <div class="phrow"><label class="phadd"><input type="file" id="ph-in" accept="image/*" multiple hidden>📷 写真を付ける</label>
+   <div class="phrow"><label class="phadd tap-only"><input type="file" id="ph-cam" accept="image/*" capture="environment" hidden>📷 撮る</label><label class="phadd"><input type="file" id="ph-in" accept="image/*" multiple hidden><span class="tap-only">🖼 選ぶ</span><span class="desk-only">📷 写真を付ける</span></label>
     <span class="phto">保存先 <input id="ph-to" autocomplete="off" placeholder="AD-1776" aria-label="写真の保存先（案件番号）"></span></div>
    <div id="ph-info" style="font-size:13px;color:var(--sub);margin-top:4px">その案件のドライブフォルダ「品質写真」に入ります。修理のときはTS番号に打ち直してください。</div>
    <input type="hidden" id="r-ph"></div>
@@ -468,11 +471,13 @@ function drawPh(){
  $('ph-list').innerHTML=PH.map((p,i)=>'<div class="ph"><img src="'+p.data+'" alt="写真'+(i+1)+'"><button type="button" data-rm="'+i+'" aria-label="この写真を外す">×</button></div>').join('');
  $('ph-need').innerHTML=needPhoto()?(PH.length?'<span class="need" style="color:var(--ok)">✓ '+PH.length+'枚</span>':'<span class="need">1枚以上つけてください</span>'):(PH.length?'<span class="src">'+PH.length+'枚</span>':'<span class="src">（任意）</span>');
 }
-$('ph-in').addEventListener('change',async e=>{
+async function addFiles(e){
  const fs=[...e.target.files];e.target.value='';
  for(const f of fs){if(PH.length>=10)break;try{PH.push({data:await shrink(f)})}catch(x){$('tray-t').textContent=x.message}}
  drawPh();
-});
+}
+$('ph-in').addEventListener('change',addFiles);
+$('ph-cam').addEventListener('change',addFiles); // 撮ったら続けてもう1枚撮れる（ボタンをもう一度押す）
 $('ph-list').onclick=e=>{const b=e.target.closest('button[data-rm]');if(!b)return;PH.splice(+b.dataset.rm,1);drawPh()};
 $('ph-to').addEventListener('input',()=>{REC.toTouched=true});
 // 保存先の自動：引当先・出庫先があればそれ、無ければ仕入れた案件
