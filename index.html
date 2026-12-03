@@ -3225,6 +3225,11 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 const remColor = sp.warrantyRemaining < 0 ? 'text-red-600 dark:text-red-400' : 'text-teal-700 dark:text-teal-300';
                 parts.push(`<span class="font-semibold">${escapeHtml(sp.warrantyType)}${end}</span>　保証料 ${formatJPY(sp.warrantyFee)}／使った ${formatJPY(sp.warrantyUsed)}${used.length ? `（${used.map(u => u.ts).join('・')}）` : ''}／<span class="font-semibold ${remColor}">残り ${formatJPY(sp.warrantyRemaining)}</span>`);
             }
+            const rv = salesProjectRevenue[sp.projectNumber] || {};
+            if (rv.warrantyStart || rv.certIssued) {
+                const ymd = v => String(v).replace(/-/g, '/');
+                parts.push(`保証書${rv.certIssued ? `：<span class="font-semibold text-teal-700 dark:text-teal-300">発行済み（${ymd(rv.certIssued)}）</span>` : '：<span class="font-semibold text-amber-600 dark:text-amber-400">まだ送っていません</span>'}${rv.warrantyStart ? `　保証の始まり ${ymd(rv.warrantyStart)}` : ''}`);
+            }
             const paid = sp.warrantyUses.filter(u => COMPANY_PAID.includes(u.kind));
             if (paid.length) parts.push(`YS負担の修理 ${formatJPY(sp.companyPaidUsed)}（${paid.map(u => `${u.ts}・${u.kind}`).join('、')}）`);
             if (!parts.length) return '';
@@ -3262,6 +3267,14 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                         </select>
                         <div class="flex items-center gap-1"><span class="text-slate-500">¥</span><input id="w-fee-${pn}" type="number" value="${rev.warrantyFee || ''}" placeholder="保証料" class="${inputCls} w-28 text-right"></div>
                         <input id="w-end-${pn}" type="date" value="${rev.warrantyEnd || ''}" title="保証の終わり日" class="${inputCls}">
+                    </div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mt-3 mb-1">保証書（番号＝${escapeHtml(pn)}）</label>
+                    <div class="flex items-center gap-2 flex-wrap text-sm">
+                        <span class="text-xs text-slate-500">保証の始まり（検収日）</span>
+                        <input id="w-start-${pn}" type="date" value="${rev.warrantyStart || ''}" title="保証の始まりの日（検収日）" class="${inputCls}">
+                        <span class="text-xs text-slate-500 ml-1">保証書を送った日</span>
+                        <input id="w-cert-${pn}" type="date" value="${rev.certIssued || ''}" title="管理部が保証書を送った日" class="${inputCls}">
+                        <button type="button" onclick="event.stopPropagation(); document.getElementById('w-cert-${pn}').value = new Date().toISOString().split('T')[0]" class="text-xs px-2 py-1 rounded border border-slate-300 dark:border-slate-500 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-600">今日</button>
                         ${btn}
                     </div>
                 </div>`;
@@ -3804,7 +3817,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             try {
                 const response = await gapi.client.sheets.spreadsheets.values.get({
                     spreadsheetId: SPREADSHEET_ID,
-                    range: '販売案件売上!A2:J',
+                    range: '販売案件売上!A2:L',
                 });
                 const rows = response.result.values || [];
                 salesProjectRevenue = {};
@@ -3822,7 +3835,10 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                         warrantyEnd: row[7] || '',
                         // 修理（TS）：I 区分／J 関連AD
                         tsKind: row[8] || '',
-                        relatedAd: row[9] || ''
+                        relatedAd: row[9] || '',
+                        // 保証書（AD）：K 保証の始まりの日（検収日）／L 保証書の発行日（管理部が送った日）
+                        warrantyStart: row[10] || '',
+                        certIssued: row[11] || ''
                     };
                 });
             } catch (e) {
@@ -3849,10 +3865,10 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 });
                 await gapi.client.sheets.spreadsheets.values.update({
                     spreadsheetId: SPREADSHEET_ID,
-                    range: '販売案件売上!A1:J1',
+                    range: '販売案件売上!A1:L1',
                     valueInputOption: 'RAW',
                     resource: {
-                        values: [['案件番号', '売上', '更新日', 'メモ', '納品日', '保証の種類', '保証料', '保証の終わり日', 'TS区分', '関連AD']]
+                        values: [['案件番号', '売上', '更新日', 'メモ', '納品日', '保証の種類', '保証料', '保証の終わり日', 'TS区分', '関連AD', '保証の始まりの日', '保証書の発行日']]
                     }
                 });
                 console.log('販売案件売上シートを作成しました');
@@ -3945,7 +3961,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
         async function saveWarrantyInfo(projectNumber) {
             const isTs = isTsNumber(projectNumber);
             const get = (k) => { const el = document.getElementById(`w-${k}-${projectNumber}`); return el ? el.value.trim() : ''; };
-            let F = '', G = '', H = '', I = '', J = '';
+            let F = '', G = '', H = '', I = '', J = '', K = '', L = '';
             if (isTs) {
                 I = get('kind');
                 J = get('ad') ? normSalesPn(get('ad')) : '';
@@ -3956,6 +3972,8 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 H = get('end');
                 if (G && (isNaN(parseFloat(G)) || parseFloat(G) < 0)) { alert('保証料を正しく入力してください'); return; }
                 if (!F) { G = ''; H = ''; }
+                K = get('start');   // 保証の始まりの日（検収日）
+                L = get('cert');    // 保証書の発行日
             }
             try {
                 await ensureFreshToken();
@@ -3965,26 +3983,26 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 const rows = resp.result.values || [];
                 let rowIndex = -1;
                 rows.forEach((row, idx) => { if (row[0] === projectNumber) rowIndex = idx + 2; });
-                const vals = [[F, G === '' ? '' : parseFloat(G), H, I, J]];
+                const vals = [[F, G === '' ? '' : parseFloat(G), H, I, J, K, L]];
                 // 見出し（F〜J）も書いておく（人がシートを見たときに分かるように）
                 await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.update({
-                    spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!F1:J1', valueInputOption: 'RAW',
-                    resource: { values: [['保証の種類', '保証料', '保証の終わり日', 'TS区分', '関連AD']] }
+                    spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!F1:L1', valueInputOption: 'RAW',
+                    resource: { values: [['保証の種類', '保証料', '保証の終わり日', 'TS区分', '関連AD', '保証の始まりの日', '保証書の発行日']] }
                 }));
                 if (rowIndex > 0) {
                     await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.update({
-                        spreadsheetId: SPREADSHEET_ID, range: `販売案件売上!F${rowIndex}:J${rowIndex}`,
+                        spreadsheetId: SPREADSHEET_ID, range: `販売案件売上!F${rowIndex}:L${rowIndex}`,
                         valueInputOption: 'RAW', resource: { values: vals }
                     }));
                 } else {
                     // 売上の行がまだ無い案件：売上は空のまま行を作る
                     await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.append({
-                        spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!A:J', valueInputOption: 'RAW',
+                        spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!A:L', valueInputOption: 'RAW',
                         resource: { values: [[projectNumber, '', new Date().toISOString().split('T')[0], '', '', ...vals[0]]] }
                     }));
                 }
                 const cur = salesProjectRevenue[projectNumber] || { amount: 0, updatedDate: '', note: '', deliveryDate: '' };
-                salesProjectRevenue[projectNumber] = { ...cur, warrantyType: F, warrantyFee: parseFloat(G) || 0, warrantyEnd: H, tsKind: I, relatedAd: J };
+                salesProjectRevenue[projectNumber] = { ...cur, warrantyType: F, warrantyFee: parseFloat(G) || 0, warrantyEnd: H, tsKind: I, relatedAd: J, warrantyStart: K, certIssued: L };
                 renderMain();
                 showStatus('✅ 保証・区分を保存しました');
                 setTimeout(() => showStatus(''), 3000);
@@ -4122,7 +4140,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             if (btn) { btn.disabled = true; btn.textContent = '書き込み中...'; }
             try {
                 await ensureFreshToken();
-                const resp = await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!A2:J' }));
+                const resp = await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!A2:L' }));
                 const sheetRows = resp.result.values || [];
                 const rowOf = {};
                 sheetRows.forEach((r, i) => { if (r[0]) rowOf[normSalesPn(r[0])] = { idx: i + 2, r }; });
@@ -4144,8 +4162,8 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                     spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!A:J', valueInputOption: 'RAW', resource: { values: appends }
                 }));
                 await withAuthRetry(() => gapi.client.sheets.spreadsheets.values.update({
-                    spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!F1:J1', valueInputOption: 'RAW',
-                    resource: { values: [['保証の種類', '保証料', '保証の終わり日', 'TS区分', '関連AD']] }
+                    spreadsheetId: SPREADSHEET_ID, range: '販売案件売上!F1:L1', valueInputOption: 'RAW',
+                    resource: { values: [['保証の種類', '保証料', '保証の終わり日', 'TS区分', '関連AD', '保証の始まりの日', '保証書の発行日']] }
                 }));
                 document.getElementById('warrantyImportModal')?.remove();
                 await loadSalesRevenue();
