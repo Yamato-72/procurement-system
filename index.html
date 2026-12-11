@@ -5403,19 +5403,25 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
 
         // ============================================================
         // AN-KANから来た「これから発注」の番号（2026-11-27）
-        //   シート「発注待ち」：A 案件番号 / B 接頭辞 / C 番号 / D 名前 / E 追加日 / F きっかけ
+        //   シート「発注待ち」：A 案件番号 / B 接頭辞 / C 番号 / D 名前 / E 追加日 / F きっかけ / G 下書き（JSON）
         //   まだ案件（発注）が無い番号だけを、支払い案件の上に出す
         // ============================================================
         async function loadPendingOrders() {
             try {
-                const r = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '発注待ち!A2:F' });
-                pendingOrders = (r.result.values || []).filter(row => row[1] && row[2]).map(row => ({
-                    prefix: String(row[1]).toUpperCase(),
-                    number: parseInt(row[2]) || 0,
-                    name: row[3] || '',
-                    addedDate: row[4] || '',
-                    reason: row[5] || ''
-                }));
+                const r = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '発注待ち!A2:G' });
+                pendingOrders = (r.result.values || []).map((row, i) => ({ row, sheetRow: i + 2 })).filter(({ row }) => row[1] && row[2]).map(({ row, sheetRow }) => {
+                    let draft = null;
+                    try { draft = row[6] ? JSON.parse(row[6]) : null; } catch (e) { draft = null; }
+                    return {
+                        prefix: String(row[1]).toUpperCase(),
+                        number: parseInt(row[2]) || 0,
+                        name: row[3] || '',
+                        addedDate: row[4] || '',
+                        reason: row[5] || '',
+                        draft,
+                        sheetRow
+                    };
+                });
             } catch (e) {
                 pendingOrders = []; // シートがまだ無いときは何も出さない
             }
@@ -5437,19 +5443,27 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 <div class="pending-orders mb-4">
                     <div class="flex items-baseline gap-2 mb-2">
                         <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200">これから発注</h3>
-                        <span class="text-xs text-slate-500 dark:text-slate-400">AN-KANで作った番号です。インボイスが来たら押して登録</span>
+                        <span class="text-xs text-slate-500 dark:text-slate-400">AN-KANで作った番号です。押して登録（価格が決まる前なら「下書き保存」もできます）</span>
                     </div>
                     <div class="flex gap-2 overflow-x-auto pb-1">
-                        ${list.map(o => `
+                        ${list.map(o => {
+                            const d = o.draft;
+                            const noPrice = d ? (d.items || []).filter(it => !(it.totalAmount > 0)).length : 0;
+                            return `
                             <button onclick="startPendingOrder('${o.prefix}', ${o.number})"
-                                class="pending-card shrink-0 text-left rounded-xl border border-dashed border-amber-300 bg-amber-50/70 dark:bg-amber-900/20 dark:border-amber-700 px-3 py-2 hover:bg-amber-100 hover:border-solid transition min-w-[180px]">
+                                class="pending-card shrink-0 text-left rounded-xl border ${d ? 'border-sky-300 bg-sky-50/80 dark:bg-sky-900/20 dark:border-sky-700 hover:bg-sky-100' : 'border-dashed border-amber-300 bg-amber-50/70 dark:bg-amber-900/20 dark:border-amber-700 hover:bg-amber-100 hover:border-solid'} px-3 py-2 transition min-w-[180px]">
                                 <div class="flex items-center gap-2">
-                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-800 text-amber-700 dark:text-amber-300">未着手</span>
+                                    ${d
+                                        ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300">下書き</span>`
+                                        : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-800 text-amber-700 dark:text-amber-300">未着手</span>`}
                                     <span class="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">${escapeHtml(pendingLabel(o))}</span>
                                 </div>
                                 <div class="mt-1 text-xs text-slate-600 dark:text-slate-300 truncate max-w-[220px]">${escapeHtml(o.name || '（名前なし）')}</div>
-                                <div class="mt-1 text-[10px] text-amber-700 dark:text-amber-300">＋ 発注を登録</div>
-                            </button>`).join('')}
+                                ${d
+                                    ? `<div class="mt-1 text-[10px] text-sky-700 dark:text-sky-300">${(d.items || []).length}製品${noPrice ? `・<span class="font-bold text-rose-600 dark:text-rose-400">価格未入力 ${noPrice}</span>` : '・価格入力済'}　→ 続きを入力</div>`
+                                    : `<div class="mt-1 text-[10px] text-amber-700 dark:text-amber-300">＋ 発注を登録</div>`}
+                            </button>`;
+                        }).join('')}
                     </div>
                 </div>`;
         }
@@ -5467,7 +5481,87 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             const o = pendingOrders.find(x => x.prefix === prefix && x.number === number);
             const copy = document.querySelector('#projectModal .modal-copy');
             if (copy && o) copy.textContent = `${pendingLabel(o)}　${o.name || ''}（AN-KANで作った番号）`;
+            if (o && o.draft) restoreOrderDraft(o.draft);
             document.getElementById('modalSupplierId')?.focus();
+        }
+
+        // ============================================================
+        // 下書き（2026-12-11）
+        //   価格がまだ決まっていなくても、製品・数量・サプライヤーだけ先に残せる
+        //   残す場所は「発注待ち」シートのG列（その番号の行）。在庫・支払いには何も作らない
+        // ============================================================
+        function restoreOrderDraft(d) {
+            const sup = document.getElementById('modalSupplierId');
+            if (sup && d.supplierId) { sup.value = String(d.supplierId); onSupplierChange(); }
+            const cur = document.getElementById('modalCurrency');
+            if (cur && d.currency) { cur.value = d.currency; onCurrencyChange(); }
+            const pat = document.getElementById('modalPaymentPattern');
+            if (pat && d.patternIndex != null) pat.value = String(d.patternIndex);
+            const wd = document.getElementById('modalWorkingDays');
+            if (wd && d.workingDays) wd.value = String(d.workingDays);
+            pendingItems = (d.items || []).map(it => ({
+                category: it.category || '',
+                productName: it.productName || '',
+                quantity: parseInt(it.quantity) || 1,
+                totalAmount: parseFloat(it.totalAmount) || 0
+            }));
+            renderPendingItems();
+            const copy = document.querySelector('#projectModal .modal-copy');
+            if (copy && d.savedAt) copy.textContent += `　／　下書き ${d.savedAt}${d.savedBy ? `（${d.savedBy}）` : ''}`;
+        }
+
+        async function saveOrderDraft() {
+            const prefix = document.getElementById('modalProjectPrefix').value;
+            const number = parseInt(document.getElementById('modalProjectNumber').value.trim());
+            if (!number) { alert('案件番号を入力してください'); return; }
+            if (pendingItems.length === 0) { alert('製品を1つ以上、明細へ追加してください（価格は空でかまいません）'); return; }
+            const now = new Date();
+            const draft = {
+                supplierId: document.getElementById('modalSupplierId').value || '',
+                currency: document.getElementById('modalCurrency')?.value || 'USD',
+                patternIndex: parseInt(document.getElementById('modalPaymentPattern').value) || 0,
+                workingDays: parseInt(document.getElementById('modalWorkingDays').value) || 30,
+                items: pendingItems,
+                savedAt: `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+            };
+            const btn = document.getElementById('draftBtn');
+            if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+            try {
+                await loadPendingOrders();
+                let o = pendingOrders.find(x => x.prefix === prefix && x.number === number);
+                const json = JSON.stringify(draft);
+                if (o) {
+                    await gapi.client.sheets.spreadsheets.values.update({
+                        spreadsheetId: SPREADSHEET_ID, range: `発注待ち!G${o.sheetRow}`,
+                        valueInputOption: 'RAW', resource: { values: [[json]] }
+                    });
+                } else {
+                    // 発注待ちに無い番号（手で始めた発注）は、行を足して下書きを残す
+                    const label = prefix === 'SP' || prefix === 'TS' ? `${prefix}-${String(number).padStart(4, '0')}` : `${prefix}-${number}`;
+                    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                    await gapi.client.sheets.spreadsheets.values.append({
+                        spreadsheetId: SPREADSHEET_ID, range: '発注待ち!A:G',
+                        valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS',
+                        resource: { values: [[label, prefix, number, '', today, '支払ナビで下書き', json]] }
+                    });
+                }
+                await loadPendingOrders();
+                closeProjectModal();
+                showStatus('下書きを保存しました（「これから発注」のカードから続きを入力できます）');
+                setTimeout(() => showStatus(''), 3500);
+                renderMain();
+            } catch (e) {
+                console.error(e);
+                alert('下書きの保存に失敗しました。通信を確認してもう一度お試しください。');
+                if (btn) { btn.disabled = false; btn.textContent = '下書き保存'; }
+            }
+        }
+
+        // 明細の価格をあとから入れる
+        function setPendingItemAmount(i, v) {
+            const n = parseFloat(v);
+            if (pendingItems[i]) pendingItems[i].totalAmount = n > 0 ? n : 0;
+            renderPendingItems();
         }
 
         function showAddProjectForm() {
@@ -5567,6 +5661,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
 
                             <div class="modal-actions">
                                 <button onclick="closeProjectModal()" class="button-secondary">キャンセル</button>
+                                <button onclick="saveOrderDraft()" id="draftBtn" class="button-secondary" title="価格が決まっていなくても、ここまでの内容を残せます（在庫・支払いには何も作りません）">下書き保存</button>
                                 <button onclick="submitProjectForm()" id="submitBtn" class="button-primary" disabled>案件を登録（0製品）</button>
                             </div>
                         </div>
@@ -5594,11 +5689,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 alert('製品名を入力または選択してください');
                 return;
             }
-            if (totalAmount <= 0) {
-                alert('金額を入力してください');
-                return;
-            }
-            
+            // 価格は空でもよい（下書き用）。本登録のときに確かめる
             pendingItems.push({
                 category,
                 productName,
@@ -5651,7 +5742,9 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                             <p class="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">${item.category} × ${item.quantity}</p>
                         </div>
                         <div class="flex items-center gap-2">
-                            <span class="text-xs font-bold tabular">${currencySymbol}${item.totalAmount.toLocaleString()}</span>
+                            ${item.totalAmount > 0
+                                ? `<span class="text-xs font-bold tabular cursor-pointer hover:underline" title="クリックで金額を直す" onclick="setPendingItemAmount(${i}, prompt('金額', ${item.totalAmount}) ?? ${item.totalAmount})">${currencySymbol}${item.totalAmount.toLocaleString()}</span>`
+                                : `<input type="number" min="0" placeholder="価格未入力" onchange="setPendingItemAmount(${i}, this.value)" class="w-28 text-xs text-right px-2 py-1 rounded-md border border-rose-300 bg-rose-50 dark:bg-rose-900/20 dark:border-rose-700 placeholder-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300">`}
                             <button onclick="removePendingItem(${i})" class="w-7 h-7 border border-red-200 dark:border-red-800 rounded-md text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30" aria-label="${item.productName}を削除">×</button>
                         </div>
                     </div>
@@ -5659,9 +5752,11 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             }).join('');
             
             totalEl.classList.remove('hidden');
-            totalAmountEl.textContent = `${currencySymbol}${total.toLocaleString()}`;
-            submitBtn.disabled = false;
-            submitBtn.textContent = `案件を登録（${pendingItems.length}製品）`;
+            const missing = pendingItems.filter(it => !(it.totalAmount > 0)).length;
+            totalAmountEl.textContent = `${currencySymbol}${total.toLocaleString()}${missing ? `（価格未入力 ${missing}）` : ''}`;
+            submitBtn.disabled = missing > 0;
+            submitBtn.title = missing ? '価格が入っていない製品があります。入れるか、下書き保存してください' : '';
+            submitBtn.textContent = missing ? `価格を入れると登録できます` : `案件を登録（${pendingItems.length}製品）`;
         }
         
         // サプライヤー・種別で製品リストをフィルタ
@@ -5832,6 +5927,10 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             }
             if (pendingItems.length === 0) {
                 alert('製品を追加してください');
+                return;
+            }
+            if (pendingItems.some(it => !(it.totalAmount > 0))) {
+                alert('価格が入っていない製品があります。価格を入れるか、「下書き保存」してください');
                 return;
             }
             
