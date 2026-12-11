@@ -895,6 +895,15 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             html body input[type="checkbox"], html body input[type="radio"] { width: 20px; height: 20px; }
             html body .shell-menu button { min-height: 46px; font-size: 15px; }
         }
+
+        /* 下書きの発注カード：赤く脈打つ（2026-12-11） */
+        @keyframes draftGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45), 0 0 10px 0 rgba(220, 38, 38, 0.18); }
+            50%      { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0), 0 0 18px 2px rgba(220, 38, 38, 0.35); }
+        }
+        .draft-glow { animation: draftGlow 2s ease-in-out infinite; }
+        .draft-glow:hover { animation-play-state: paused; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.5); }
+        @media (prefers-reduced-motion: reduce) { .draft-glow { animation: none; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.45); } }
     </style>
     <!-- 見た目（Tailwind）はあらかじめ作ったCSSを読む。作り方は tailwind/tailwind.config.js を参照 -->
     <link rel="stylesheet" href="assets/tailwind.css?v=1e70b824">
@@ -5451,16 +5460,16 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                             const noPrice = d ? (d.items || []).filter(it => !(it.totalAmount > 0)).length : 0;
                             return `
                             <button onclick="startPendingOrder('${o.prefix}', ${o.number})"
-                                class="pending-card shrink-0 text-left rounded-xl border ${d ? 'border-sky-300 bg-sky-50/80 dark:bg-sky-900/20 dark:border-sky-700 hover:bg-sky-100' : 'border-dashed border-amber-300 bg-amber-50/70 dark:bg-amber-900/20 dark:border-amber-700 hover:bg-amber-100 hover:border-solid'} px-3 py-2 transition min-w-[180px]">
+                                class="pending-card shrink-0 text-left rounded-xl border ${d ? 'draft-glow border-red-400 bg-red-50 dark:bg-red-900/25 dark:border-red-600 hover:bg-red-100' : 'border-dashed border-amber-300 bg-amber-50/70 dark:bg-amber-900/20 dark:border-amber-700 hover:bg-amber-100 hover:border-solid'} px-3 py-2 transition min-w-[180px]">
                                 <div class="flex items-center gap-2">
                                     ${d
-                                        ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300">下書き</span>`
+                                        ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">下書き</span>`
                                         : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-800 text-amber-700 dark:text-amber-300">未着手</span>`}
                                     <span class="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">${escapeHtml(pendingLabel(o))}</span>
                                 </div>
                                 <div class="mt-1 text-xs text-slate-600 dark:text-slate-300 truncate max-w-[220px]">${escapeHtml(o.name || '（名前なし）')}</div>
                                 ${d
-                                    ? `<div class="mt-1 text-[10px] text-sky-700 dark:text-sky-300">${(d.items || []).length}製品${noPrice ? `・<span class="font-bold text-rose-600 dark:text-rose-400">価格未入力 ${noPrice}</span>` : '・価格入力済'}　→ 続きを入力</div>`
+                                    ? `<div class="mt-1 text-[10px] text-red-700 dark:text-red-300">${(d.items || []).length}製品${noPrice ? `・<span class="font-bold text-rose-600 dark:text-rose-400">価格未入力 ${noPrice}</span>` : '・価格入力済'}　→ 続きを入力</div>`
                                     : `<div class="mt-1 text-[10px] text-amber-700 dark:text-amber-300">＋ 発注を登録</div>`}
                             </button>`;
                         }).join('')}
