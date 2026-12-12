@@ -1429,6 +1429,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                         };
                     });
                     dataLoaded = true; // 在庫の読み込みに成功（保存を許可）
+                    loadQuality(); // 品質ナビの記録（待たずに後から札を出す）
                     lastLoadedRows = inventoryRows;
                     lastDataHash = JSON.stringify(inventoryRows);
                 } catch (e) {
@@ -2357,6 +2358,92 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             };
         }
 
+        // ============================================================
+        // 品質ナビの記録を、在庫の行に札で出す（2026-12-12）
+        //   品質イベントログ（別のスプレッドシート）をSerialで引く。読めなければ何も出さない
+        // ============================================================
+        const QLOG_ID = IS_TEST ? '1GpIYAjtMUWNgQ3U-kmoC5ID2RRFRjWN9ZJdYwU42N_w' : '1JdFUk07s9KsBskn3qfYu1pym4uY1xq2evS-5N4xRtXg';
+        const QLOG_SHEET = '品質イベントログ（倉庫を通り抜けたもの）';
+        const Q_INSP = ['入荷検品', '定期検品', '処置・修理', '返却受入'];
+        const Q_MONTHS = 3;
+        let QBY = {}; // 正規化Serial → 記録（古い順）
+        const qKey = v => String(v || '').replace(/[\s　]/g, '').toUpperCase().replace(/-0+(\d)/g, '-$1');
+        const qYmd = v => { const m = String(v || '').trim().match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''; };
+        async function loadQuality() {
+            try {
+                const r = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: QLOG_ID, range: `'${QLOG_SHEET}'!A2:N` });
+                const by = {};
+                (r.result.values || []).forEach(row => {
+                    const k = qKey(row[1]);
+                    if (!k) return;
+                    (by[k] = by[k] || []).push({ d: qYmd(row[0]), t: row[5] || '', sym: row[6] || '', act: row[8] || '', res: row[9] || '', who: row[11] || '', note: row[13] || '' });
+                });
+                Object.values(by).forEach(a => a.sort((x, y) => (x.d || '').localeCompare(y.d || '')));
+                QBY = by;
+                renderMain();
+            } catch (e) {
+                console.warn('品質ログを読めませんでした（札は出しません）', e);
+            }
+        }
+        // その製品の品質の状態：{ kind, label, cls, n, last, nextDue }
+        function qualityOf(item) {
+            const ev = QBY[qKey(item.serial)] || [];
+            if (!ev.length) return null;
+            const last = ev[ev.length - 1];
+            const ins = ev.filter(e => e.d && Q_INSP.includes(e.t)).map(e => e.d).sort();
+            let nextDue = '';
+            if (ins.length) { const d = new Date(ins[ins.length - 1] + 'T00:00:00'); d.setMonth(d.getMonth() + Q_MONTHS); nextDue = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+            const today = new Date(); const t = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+            const inWh = ['在庫中', '引当済'].includes(item.status);
+            let kind = 'ok';
+            if (last.t === '処置・修理' && !['復旧', '正常'].includes(last.res)) kind = 'repair';
+            else if (last.res === '異常') kind = 'ng';
+            else if (last.res === '保留') kind = 'hold';
+            else if (inWh && nextDue && nextDue <= t) kind = 'due';
+            const map = {
+                repair: ['修理中', 'bg-orange-100 text-orange-700 border-orange-300 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-700'],
+                ng: ['品質：異常', 'bg-red-100 text-red-700 border-red-300 dark:bg-red-900/40 dark:text-red-300 dark:border-red-700'],
+                hold: ['品質：保留', 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-700'],
+                due: ['検品期限切れ', 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-700'],
+                ok: [`品質 ${ev.length}件`, 'bg-white text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-600']
+            };
+            return { kind, label: map[kind][0], cls: map[kind][1], n: ev.length, last, nextDue, ev };
+        }
+        function qualityUrl(item) {
+            return `quality.html?s=${encodeURIComponent(item.serial || '')}${IS_TEST ? '&test' : ''}#stock`;
+        }
+        // 一覧に出す札（押すと品質ナビのその製品へ）
+        function qTag(item, force = false) {
+            if (!item || !item.serial) return '';
+            const q = qualityOf(item);
+            if (!q) return '';
+            // 一覧には、手当てが要るものだけ出す（問題のない記録は、詳細の「品質の記録」から見る）
+            if (q.kind === 'ok' && !force) return '';
+            const tip = `最後の記録：${q.last.d || '日付なし'} ${q.last.t || ''}${q.last.res ? '（' + q.last.res + '）' : ''}${q.nextDue ? ' ／ 次の検品 ' + q.nextDue : ''}。押すと品質ナビで開きます`;
+            return `<a href="${qualityUrl(item)}" onclick="event.stopPropagation()" title="${escapeHtml(tip)}"
+                class="inline-flex items-center gap-1 ml-1.5 align-middle px-1.5 py-0.5 rounded-full border text-[10px] font-bold leading-none whitespace-nowrap no-underline hover:shadow-sm hover:-translate-y-px transition ${q.cls}">
+                ${q.kind === 'ok' ? '' : '<span class="w-1.5 h-1.5 rounded-full bg-current"></span>'}${escapeHtml(q.label)}</a>`;
+        }
+        // 詳細の中に出す、品質の記録（新しい順に3件）
+        function qualitySection(item) {
+            const q = item && item.serial ? qualityOf(item) : null;
+            const rows = q ? q.ev.slice(-3).reverse().map(e => `
+                <div class="py-1.5 border-t border-slate-200 dark:border-slate-600 first:border-0 text-xs">
+                    <span class="font-semibold dark:text-white">${escapeHtml(e.d || '日付なし')}</span>
+                    <span class="text-slate-600 dark:text-slate-300 ml-1">${escapeHtml(e.t || '')}</span>
+                    ${e.res ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${e.res === '異常' ? 'bg-red-100 text-red-700' : e.res === '保留' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}">${escapeHtml(e.res)}</span>` : ''}
+                    ${e.sym || e.act ? `<div class="text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml([e.sym && '症状：' + e.sym, e.act && '処置：' + e.act].filter(Boolean).join('　'))}</div>` : ''}
+                </div>`).join('') : '';
+            return `
+                <div class="mt-3 rounded-lg border border-slate-200 dark:border-slate-600 p-3">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <p class="text-xs font-bold text-slate-700 dark:text-slate-200">品質の記録 ${q ? `<span class="font-normal text-slate-400">${q.n}件${q.nextDue && ['在庫中', '引当済'].includes(item.status) ? `・次の検品 ${q.nextDue}` : ''}</span>` : ''}</p>
+                        ${item && item.serial ? `<a href="${qualityUrl(item)}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap">品質ナビで開く →</a>` : ''}
+                    </div>
+                    ${q ? `<div class="mb-1">${qTag(item, true)}</div>${rows}` : '<p class="text-xs text-slate-400">品質の記録はまだありません</p>'}
+                </div>`;
+        }
+
         function getStatusClass(status) {
             switch(status) {
                 case '入庫待ち': return 'bg-amber-100 text-amber-700 st-chip st-act';
@@ -2382,7 +2469,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                         <div class="flex items-center gap-2 min-w-0">
                             ${bulkSelectMode ? `<input type="checkbox" ${selectedItems.has(item.id) ? 'checked' : ''} onclick="event.stopPropagation();toggleSelectItem('${item.id}')" class="w-4 h-4 rounded flex-shrink-0">` : ''}
                             <div class="min-w-0">
-                                <p class="font-mono font-bold text-sm text-slate-900 dark:text-white break-all">${item.serial || '-'}</p>
+                                <p class="font-mono font-bold text-sm text-slate-900 dark:text-white break-all">${item.serial || '-'}${qTag(item)}</p>
                                 <p class="text-xs text-slate-500 dark:text-slate-400">${item.category || ''}</p>
                             </div>
                         </div>
@@ -2810,7 +2897,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                 ${filtered.map(item => `
                                                     <tr onclick="showDetailModal('${item.id}')" class="hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer ${selectedItems.has(item.id) ? 'bg-amber-50 dark:bg-amber-900/30' : (item.status === '引当済' ? 'bg-cyan-50 dark:bg-cyan-900/20' : '')}">
                                                         ${bulkSelectMode ? `<td class="px-2 py-2 text-center" onclick="event.stopPropagation()"><input type="checkbox" ${selectedItems.has(item.id) ? 'checked' : ''} onclick="toggleSelectItem('${item.id}')" class="w-4 h-4 rounded"></td>` : ''}
-                                                        <td class="px-3 py-2 font-mono font-semibold text-sm text-slate-900 dark:text-white">${item.serial || "-"}</td>
+                                                        <td class="px-3 py-2 font-mono font-semibold text-sm text-slate-900 dark:text-white">${item.serial || "-"}${qTag(item)}</td>
                                                         <td class="px-3 py-2 text-xs text-slate-600 dark:text-slate-400">${getSupplierName(item.supplierId)}</td>
                                                         <td class="px-3 py-2 text-xs text-blue-600 dark:text-blue-400 font-semibold">${formatProjectNumber(item.orderPrefix, item.orderNumber) ? `<a href="#" onclick="event.stopPropagation();openProcurementForProject('${formatProjectNumber(item.orderPrefix, item.orderNumber)}');return false;" class="hover:underline" title="調達管理で開く">${formatProjectNumber(item.orderPrefix, item.orderNumber)}</a>` : '-'}</td>
                                                         <td class="px-3 py-2 text-xs text-slate-600 dark:text-slate-400">${item.category}</td>
@@ -2933,7 +3020,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                                 ${items.map(item => `
                                                                     <tr onclick="showDetailModal('${item.id}')" class="hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer ${selectedItems.has(item.id) ? 'bg-amber-50 dark:bg-amber-900/30' : (item.status === '引当済' ? 'bg-cyan-50 dark:bg-cyan-900/20' : '')}">
                                                                         ${bulkSelectMode ? `<td class="px-2 py-2 text-center" onclick="event.stopPropagation()"><input type="checkbox" ${selectedItems.has(item.id) ? 'checked' : ''} onclick="toggleSelectItem('${item.id}')" class="w-4 h-4 rounded"></td>` : ''}
-                                                                        <td class="px-3 py-2 font-mono font-semibold text-sm text-slate-900 dark:text-white">${item.serial || "-"}</td>
+                                                                        <td class="px-3 py-2 font-mono font-semibold text-sm text-slate-900 dark:text-white">${item.serial || "-"}${qTag(item)}</td>
                                                                         <td class="px-3 py-2 text-xs text-slate-600 dark:text-slate-400">${getSupplierName(item.supplierId)}</td>
                                                                         <td class="px-3 py-2 text-xs text-slate-600 dark:text-slate-400">${item.category}</td>
                                                                         <td class="px-3 py-2 text-xs dark:text-slate-300">${item.productName}</td>
@@ -2981,7 +3068,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                                     <div class="flex items-center gap-2">
                                                                         ${bulkSelectMode ? `<input type="checkbox" ${selectedItems.has(item.id) ? 'checked' : ''} onclick="event.stopPropagation();toggleSelectItem('${item.id}')" class="w-4 h-4 rounded">` : ''}
                                                                         <div>
-                                                                            <p class="font-mono font-bold text-sm text-slate-900 dark:text-white">${item.serial || "-"}</p>
+                                                                            <p class="font-mono font-bold text-sm text-slate-900 dark:text-white">${item.serial || "-"}${qTag(item)}</p>
                                                                             <p class="text-xs text-slate-500 dark:text-slate-400">${item.category}</p>
                                                                         </div>
                                                                     </div>
@@ -5399,6 +5486,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                     ` : ''}
                                 </table>
                             </div>
+                            ${qualitySection(item)}
                         </div>
                         
                         <!-- スペックタブ -->
