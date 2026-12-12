@@ -1701,6 +1701,19 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             return Math.max(...existing.map(p => p.orderBatch || 0)) + 1;
         }
 
+        // ロットの名前：初回と同じ会社への追加なら「追加N」、別の会社なら「社名」（2026-12-12）
+        function lotName(p) {
+            const b = p.orderBatch || 0;
+            if (b === 0) return '';
+            const key = `${(p.projectPrefix || 'AD').toUpperCase()}-${parseInt(p.projectNumber)}`;
+            const base = projects.find(x => `${(x.projectPrefix || 'AD').toUpperCase()}-${parseInt(x.projectNumber)}` === key && (x.orderBatch || 0) === 0);
+            if (base && base.supplierId !== p.supplierId) {
+                const sp = suppliers.find(s => s.id === p.supplierId);
+                if (sp) return sp.name;
+            }
+            return `追加${b}`;
+        }
+
         // デポジットの表示ラベル（初回は「第N回」、追加発注は「追加M 第N回」）
         function depositLabel(dep) {
             const b = dep.orderBatch || 0;
@@ -2667,12 +2680,12 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                             <td class="px-3 py-2">
                                                                 <span class="font-mono font-semibold text-sm text-blue-600 dark:text-blue-400">${u.projectNumber}</span>
                                                                 <p class="text-xs text-slate-500 dark:text-slate-400 truncate max-w-32">${u.project.productName || ''}</p>
-                                                                <p class="sm:hidden text-xs text-slate-500 dark:text-slate-400">${u.supplier?.name || '-'}・${u.deposit.percentage}%（${(u.project.orderBatch || 0) > 0 ? `追加${u.project.orderBatch} ` : ''}${u.depositIndex + 1}回目）</p>
+                                                                <p class="sm:hidden text-xs text-slate-500 dark:text-slate-400">${u.supplier?.name || '-'}・${u.deposit.percentage}%（${(u.project.orderBatch || 0) > 0 ? `${lotName(u.project)} ` : ''}${u.depositIndex + 1}回目）</p>
                                                             </td>
                                                             <td class="hidden sm:table-cell px-3 py-2 text-sm dark:text-slate-300">${u.supplier?.name || '-'}</td>
                                                             <td class="hidden sm:table-cell px-3 py-2 text-sm dark:text-slate-300">
                                                                 ${u.deposit.percentage}%
-                                                                <span class="text-xs text-slate-400">(${(u.project.orderBatch || 0) > 0 ? `追加${u.project.orderBatch} ` : ''}${u.depositIndex + 1}回目)</span>
+                                                                <span class="text-xs text-slate-400">(${(u.project.orderBatch || 0) > 0 ? `${lotName(u.project)} ` : ''}${u.depositIndex + 1}回目)</span>
                                                             </td>
                                                             <td class="px-3 py-2 text-sm text-right font-semibold dark:text-white whitespace-nowrap">
                                                                 <span class="block">${u.isJPY ? formatJPY(u.deposit.amountUSD) : '$' + u.deposit.amountUSD.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
@@ -2903,7 +2916,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                             <div class="px-3 sm:px-5 pb-3 sm:pb-5 border-t border-slate-200">
                                                 <div class="pt-3 sm:pt-4 mb-3 sm:mb-4">
                                                     <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-600 mb-2">
-                                                        <span>サプライヤー: ${supplier?.name || 'Unknown'}</span>
+                                                        <span>サプライヤー: ${[...new Set(g.items.map(p => (suppliers.find(s => s.id === p.supplierId) || {}).name).filter(Boolean))].join('・') || supplier?.name || 'Unknown'}</span>
                                                         <span>総額: ${cur}${totalUSD.toLocaleString()}</span>
                                                         <span>総数量: ${totalQuantity}</span>
                                                     </div>
@@ -2919,7 +2932,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                             return lots.map(b => {
                                                                 const first = g.items.find(p => (p.orderBatch || 0) === b);
                                                                 const d = first && first.pickupDate ? first.pickupDate.replace(/-/g, '/') : '未設定';
-                                                                return `<span>${b > 0 ? `追加${b}` : '初回'}集荷: <span class="font-semibold text-blue-600">${d}</span></span>`;
+                                                                return `<span>${b > 0 ? lotName(first) : '初回'}集荷: <span class="font-semibold text-blue-600">${d}</span></span>`;
                                                             }).join('') + arrHtml;
                                                         })()}
                                                     </div>
@@ -2941,7 +2954,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                                         <div class="flex-1">
                                                                             <span class="font-semibold text-slate-900 dark:text-white">${p.productName}</span>
                                                                             <span class="text-slate-500 dark:text-slate-400 ml-2">${p.quantity || 1}台 / ${cur}${(p.totalAmount || 0).toLocaleString()}</span>
-                                                                            ${(p.orderBatch || 0) > 0 ? `<span class="ml-1 px-1.5 py-0.5 text-xs rounded bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300">追加${p.orderBatch}</span>` : ''}
+                                                                            ${(p.orderBatch || 0) > 0 ? `<span class="ml-1 px-1.5 py-0.5 text-xs rounded bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300">${escapeHtml(lotName(p))}</span>` : ''}
                                                                         </div>
                                                                         <div class="text-right">
                                                                             ${itemUnitPrice ? `<span class="text-green-600 dark:text-green-400 font-semibold">${formatJPY(itemUnitPrice)}/台</span>` : ''}
@@ -5469,7 +5482,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                 </div>
                                 <div class="mt-1 text-xs text-slate-600 dark:text-slate-300 truncate max-w-[220px]">${escapeHtml(o.name || '（名前なし）')}</div>
                                 ${d
-                                    ? `<div class="mt-1 text-[10px] text-red-700 dark:text-red-300">${(d.items || []).length}製品${noPrice ? `・<span class="font-bold text-rose-600 dark:text-rose-400">価格未入力 ${noPrice}</span>` : '・価格入力済'}　→ 続きを入力</div>`
+                                    ? `<div class="mt-1 text-[10px] text-red-700 dark:text-red-300">${(d.items || []).length}製品${(() => { const n = new Set((d.items || []).map(it => String(it.supplierId || d.supplierId || ''))).size; return n > 1 ? `・${n}社` : ''; })()}${noPrice ? `・<span class="font-bold text-rose-600 dark:text-rose-400">価格未入力 ${noPrice}</span>` : '・価格入力済'}　→ 続きを入力</div>`
                                     : `<div class="mt-1 text-[10px] text-amber-700 dark:text-amber-300">＋ 発注を登録</div>`}
                             </button>`;
                         }).join('')}
@@ -5500,6 +5513,10 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
         //   残す場所は「発注待ち」シートのG列（その番号の行）。在庫・支払いには何も作らない
         // ============================================================
         function restoreOrderDraft(d) {
+            supplierCfg = d.supplierCfg || {};
+            if (d.supplierId && !supplierCfg[d.supplierId]) {
+                supplierCfg[d.supplierId] = { currency: d.currency || 'USD', patternIndex: d.patternIndex || 0, workingDays: d.workingDays || 30 };
+            }
             const sup = document.getElementById('modalSupplierId');
             if (sup && d.supplierId) { sup.value = String(d.supplierId); onSupplierChange(); }
             const cur = document.getElementById('modalCurrency');
@@ -5512,7 +5529,8 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 category: it.category || '',
                 productName: it.productName || '',
                 quantity: parseInt(it.quantity) || 1,
-                totalAmount: parseFloat(it.totalAmount) || 0
+                totalAmount: parseFloat(it.totalAmount) || 0,
+                supplierId: String(it.supplierId || d.supplierId || '')
             }));
             renderPendingItems();
             const copy = document.querySelector('#projectModal .modal-copy');
@@ -5525,7 +5543,9 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             if (!number) { alert('案件番号を入力してください'); return; }
             if (pendingItems.length === 0) { alert('製品を1つ以上、明細へ追加してください（価格は空でかまいません）'); return; }
             const now = new Date();
+            rememberSupplierCfg();
             const draft = {
+                supplierCfg,
                 supplierId: document.getElementById('modalSupplierId').value || '',
                 currency: document.getElementById('modalCurrency')?.value || 'USD',
                 patternIndex: parseInt(document.getElementById('modalPaymentPattern').value) || 0,
@@ -5581,6 +5601,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             
             // 一時データをリセット
             pendingItems = [];
+            supplierCfg = {};
             
             // モーダルダイアログを作成
             const modal = document.createElement('div');
@@ -5592,14 +5613,14 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                             <div>
                                 <p class="modal-eyebrow">NEW PROCUREMENT</p>
                                 <h3 id="projectFormTitle" class="modal-title">新規案件を登録</h3>
-                                <p class="modal-copy">同じ案件番号に複数の製品を続けて追加できます。</p>
+                                <p class="modal-copy">同じ案件番号に複数の製品を続けて追加できます。発注先が違う製品は、サプライヤーを切り替えて追加してください。</p>
                             </div>
                             <button onclick="closeProjectModal()" class="modal-close" aria-label="閉じる">×</button>
                         </div>
                         <div class="modal-body">
                             <!-- 1. 案件情報 -->
                             <section class="form-step is-muted">
-                                <div class="form-step-heading"><span class="step-number">1</span><strong>案件情報</strong><span>すべての製品に共通</span></div>
+                                <div class="form-step-heading"><span class="step-number">1</span><strong>案件情報</strong><span>通貨・支払条件は発注先ごとに覚えます</span></div>
                                 <div class="form-grid">
                                     <div>
                                         <label class="field-label">案件番号</label>
@@ -5611,7 +5632,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                         </div>
                                     </div>
                                     <div>
-                                        <label class="field-label">サプライヤー</label>
+                                        <label class="field-label">サプライヤー <span class="font-normal text-slate-400">（このあと追加する製品の発注先）</span></label>
                                         <select id="modalSupplierId" onchange="onSupplierChange()" class="form-control">
                                             <option value="">-- 選択 --</option>
                                             ${suppliers.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}
@@ -5619,17 +5640,17 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                     </div>
                                     <div>
                                         <label class="field-label">通貨</label>
-                                        <select id="modalCurrency" onchange="onCurrencyChange()" class="form-control">
+                                        <select id="modalCurrency" onchange="onCurrencyChange();onCfgChange()" class="form-control">
                                             <option value="USD">USD（輸入）</option><option value="JPY">JPY（国内調達）</option>
                                         </select>
                                     </div>
                                     <div id="modalPaymentPatternWrap">
                                         <label class="field-label">支払条件</label>
-                                        <select id="modalPaymentPattern" class="form-control"><option value="0">-- サプライヤー選択後 --</option></select>
+                                        <select id="modalPaymentPattern" onchange="onCfgChange()" class="form-control"><option value="0">-- サプライヤー選択後 --</option></select>
                                     </div>
                                     <div id="modalWorkingDaysWrap">
                                         <label class="field-label">製造リードタイム（日）</label>
-                                        <input type="number" id="modalWorkingDays" value="30" min="1" class="form-control">
+                                        <input type="number" id="modalWorkingDays" value="30" min="1" onchange="onCfgChange()" class="form-control">
                                     </div>
                                 </div>
                             </section>
@@ -5698,12 +5719,19 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 alert('製品名を入力または選択してください');
                 return;
             }
+            const supplierId = document.getElementById('modalSupplierId').value;
+            if (!supplierId) {
+                alert('この製品の発注先（サプライヤー）を選んでください');
+                return;
+            }
+            rememberSupplierCfg();
             // 価格は空でもよい（下書き用）。本登録のときに確かめる
             pendingItems.push({
                 category,
                 productName,
                 quantity,
-                totalAmount
+                totalAmount,
+                supplierId
             });
             
             // 入力欄をリセット（種別以外）
@@ -5742,8 +5770,27 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             }
             
             let total = 0;
-            listEl.innerHTML = pendingItems.map((item, i) => {
+            const groups = [];
+            pendingItems.forEach((item, i) => {
+                let g = groups.find(x => x.supplierId === String(item.supplierId || ''));
+                if (!g) { g = { supplierId: String(item.supplierId || ''), rows: [] }; groups.push(g); }
+                g.rows.push([item, i]);
+            });
+            const multi = groups.length > 1;
+            listEl.innerHTML = groups.map(g => {
+                const sp = suppliers.find(s => String(s.id) === g.supplierId);
+                const cfg = supplierCfg[g.supplierId] || {};
+                const pat = sp && sp.paymentPatterns ? sp.paymentPatterns[cfg.patternIndex || 0] : null;
+                const gCur = cfg.currency === 'JPY' ? '¥' : '$';
+                const head = `
+                    <div class="flex items-center justify-between gap-2 mt-2 mb-1 first:mt-0">
+                        <p class="text-[11px] font-bold text-slate-700 dark:text-slate-200">${escapeHtml(sp ? sp.name : '（発注先未選択）')}
+                            <span class="font-normal text-slate-400">${cfg.currency === 'JPY' ? 'JPY' : 'USD'}${pat ? `・${escapeHtml(pat.name)}` : ''}${cfg.currency === 'JPY' ? '' : `・${cfg.workingDays || 30}日`}</span></p>
+                        ${multi ? `<button type="button" onclick="editSupplierCfg('${g.supplierId}')" class="text-[10px] text-blue-600 hover:underline">条件を変える</button>` : ''}
+                    </div>`;
+                return head + g.rows.map(([item, i]) => {
                 total += item.totalAmount;
+                const currencySymbol = multi ? gCur : (isJPY ? '¥' : '$');
                 return `
                     <div class="flex items-center justify-between gap-3 p-2.5 mb-1.5 border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800">
                         <div class="flex-1 min-w-0">
@@ -5758,14 +5805,18 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                         </div>
                     </div>
                 `;
-            }).join('');
+                }).join('');
+            }).join('') + (multi ? `<p class="mt-2 text-[10px] text-slate-500 dark:text-slate-400">発注先が${groups.length}社あります。登録すると、会社ごとに別の支払予定になります。</p>` : '');
             
             totalEl.classList.remove('hidden');
             const missing = pendingItems.filter(it => !(it.totalAmount > 0)).length;
-            totalAmountEl.textContent = `${currencySymbol}${total.toLocaleString()}${missing ? `（価格未入力 ${missing}）` : ''}`;
+            const byCur = {};
+            pendingItems.forEach(it => { const c = (supplierCfg[String(it.supplierId)] || {}).currency === 'JPY' ? '¥' : '$'; byCur[c] = (byCur[c] || 0) + (it.totalAmount || 0); });
+            const totalText = multi ? Object.entries(byCur).map(([c, v]) => `${c}${v.toLocaleString()}`).join(' ＋ ') : `${currencySymbol}${total.toLocaleString()}`;
+            totalAmountEl.textContent = `${totalText}${missing ? `（価格未入力 ${missing}）` : ''}`;
             submitBtn.disabled = missing > 0;
             submitBtn.title = missing ? '価格が入っていない製品があります。入れるか、下書き保存してください' : '';
-            submitBtn.textContent = missing ? `価格を入れると登録できます` : `案件を登録（${pendingItems.length}製品）`;
+            submitBtn.textContent = missing ? `価格を入れると登録できます` : `案件を登録（${pendingItems.length}製品${multi ? `・${groups.length}社` : ''}）`;
         }
         
         // サプライヤー・種別で製品リストをフィルタ
@@ -5859,6 +5910,45 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
         
         // サプライヤー変更時
         // サプライヤー選択時に支払いパターンを更新
+        // 発注先ごとの条件（通貨・支払条件・リードタイム）
+        let supplierCfg = {};
+        function rememberSupplierCfg() {
+            const sid = document.getElementById('modalSupplierId')?.value;
+            if (!sid) return;
+            supplierCfg[sid] = {
+                currency: document.getElementById('modalCurrency')?.value === 'JPY' ? 'JPY' : 'USD',
+                patternIndex: parseInt(document.getElementById('modalPaymentPattern')?.value) || 0,
+                workingDays: parseInt(document.getElementById('modalWorkingDays')?.value) || 30
+            };
+        }
+        function applySupplierCfg(sid) {
+            const c = supplierCfg[sid];
+            if (!c) return;
+            const cur = document.getElementById('modalCurrency');
+            if (cur) { cur.value = c.currency; onCurrencyChange(); }
+            const pat = document.getElementById('modalPaymentPattern');
+            if (pat) pat.value = String(c.patternIndex || 0);
+            const wd = document.getElementById('modalWorkingDays');
+            if (wd) wd.value = String(c.workingDays || 30);
+        }
+        // 人が条件を変えたとき：その会社の製品がすでに明細にあれば、条件を覚え直す
+        function onCfgChange() {
+            const sid = document.getElementById('modalSupplierId')?.value;
+            if (sid && pendingItems.some(it => String(it.supplierId) === sid)) {
+                rememberSupplierCfg();
+                renderPendingItems();
+            }
+        }
+        function editSupplierCfg(sid) {
+            const sup = document.getElementById('modalSupplierId');
+            if (!sup) return;
+            sup.value = sid;
+            onSupplierChange();
+            sup.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            sup.classList.add('ring-2', 'ring-blue-400');
+            setTimeout(() => sup.classList.remove('ring-2', 'ring-blue-400'), 1500);
+        }
+
         function onSupplierChange() {
             const supplierId = document.getElementById('modalSupplierId').value;
             const patternSelect = document.getElementById('modalPaymentPattern');
@@ -5876,6 +5966,8 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 }
             }
             
+            // 前にこの会社で入れた条件があれば戻す
+            if (supplierId) applySupplierCfg(supplierId);
             // 製品リストもフィルタ
             filterProductBySupplier();
         }
@@ -5922,20 +6014,20 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             const projectPrefix = document.getElementById('modalProjectPrefix').value;
             const projectNumber = document.getElementById('modalProjectNumber').value.trim();
             const supplierId = document.getElementById('modalSupplierId').value;
-            const workingDays = parseInt(document.getElementById('modalWorkingDays').value) || 30;
-            const patternIndex = parseInt(document.getElementById('modalPaymentPattern').value) || 0;
-            const currency = document.getElementById('modalCurrency')?.value === 'JPY' ? 'JPY' : 'USD';
+            // 発注先が入っていない明細（古い下書きなど）は、いま選んでいる会社にする
+            pendingItems.forEach(it => { if (!it.supplierId) it.supplierId = supplierId; });
+            if (supplierId && pendingItems.some(it => String(it.supplierId) === supplierId)) rememberSupplierCfg();
             
             if (!projectNumber) {
                 alert('案件番号を入力してください');
                 return;
             }
-            if (!supplierId) {
-                alert('サプライヤーを選択してください');
-                return;
-            }
             if (pendingItems.length === 0) {
                 alert('製品を追加してください');
+                return;
+            }
+            if (pendingItems.some(it => !it.supplierId)) {
+                alert('発注先（サプライヤー）が決まっていない製品があります');
                 return;
             }
             if (pendingItems.some(it => !(it.totalAmount > 0))) {
@@ -5950,12 +6042,26 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
 
             // 既存の案件番号なら「追加発注」として別ロットで登録（支払いを初回と分ける）
             const parsedForBatch = parseProjectNumberString(projectNumberFull);
-            const orderBatch = getNextOrderBatch(parsedForBatch.prefix, parsedForBatch.number);
-            if (orderBatch > 0) {
+            const firstBatch = getNextOrderBatch(parsedForBatch.prefix, parsedForBatch.number);
+            // 発注先ごとに分ける（1社目が今回の最初のロット、2社目以降はその次のロット）
+            const order = [];
+            pendingItems.forEach(it => { const k = String(it.supplierId); if (!order.includes(k)) order.push(k); });
+            const supName = k => (suppliers.find(s => String(s.id) === k) || {}).name || '（不明）';
+            if (firstBatch > 0) {
                 const ok = confirm(
                     `${projectNumberFull} はすでに登録されています。\n\n` +
-                    `「追加${orderBatch}」として、初回とは別の支払予定で登録しますか？\n` +
+                    `今までの発注とは別の支払予定で追加登録しますか？\n` +
+                    `（${order.map(supName).join('・')}）\n` +
                     `（今までの支払い記録はそのまま残ります）`
+                );
+                if (!ok) {
+                    showStatus('');
+                    return;
+                }
+            } else if (order.length > 1) {
+                const ok = confirm(
+                    `発注先が${order.length}社あります（${order.map(supName).join('・')}）。\n\n` +
+                    `会社ごとに別の支払予定で登録します。よろしいですか？`
                 );
                 if (!ok) {
                     showStatus('');
@@ -5964,21 +6070,27 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             }
             
             // 各製品を順番に登録
-            for (let i = 0; i < pendingItems.length; i++) {
-                const item = pendingItems[i];
-                showStatus(`登録中... (${i + 1}/${pendingItems.length})`);
-                await addProject(
-                    projectNumberFull, 
-                    supplierId, 
-                    item.productName, 
-                    item.totalAmount, 
-                    item.quantity, 
-                    workingDays, 
-                    item.category,
-                    patternIndex,
-                    currency,
-                    orderBatch
-                );
+            let done = 0;
+            for (let gi = 0; gi < order.length; gi++) {
+                const sid = order[gi];
+                const cfg = supplierCfg[sid] || { currency: 'USD', patternIndex: 0, workingDays: 30 };
+                const batch = firstBatch + gi;
+                for (const item of pendingItems.filter(it => String(it.supplierId) === sid)) {
+                    done++;
+                    showStatus(`登録中... (${done}/${pendingItems.length})`);
+                    await addProject(
+                        projectNumberFull,
+                        sid,
+                        item.productName,
+                        item.totalAmount,
+                        item.quantity,
+                        cfg.workingDays || 30,
+                        item.category,
+                        cfg.patternIndex || 0,
+                        cfg.currency === 'JPY' ? 'JPY' : 'USD',
+                        batch
+                    );
+                }
             }
             
             closeProjectModal();
