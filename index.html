@@ -6463,9 +6463,14 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 localStorage.setItem(stampPrefKey(), JSON.stringify({ fx: ST.fx, fy: ST.fy, fw: ST.fw, layout: ST.layout }));
                 const d = new Date();
                 const yymm = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0');
-                const g = projects.find(p => formatProjectNumber(p) === ST.pn && (p.orderBatch || 0) === (ST.lot || 0));
+                const lotItems = projects.filter(p => formatProjectNumber(p) === ST.pn && (p.orderBatch || 0) === (ST.lot || 0));
+                const g = lotItems[0];
                 const sup = g ? (suppliers.find(s => s.id === g.supplierId) || {}).name || '' : '';
-                const name = `${yymm}_海外請求書_${ST.pn}${sup ? '_' + sup : ''}.pdf`.replace(/[\\/:*?"<>|]/g, '');
+                // 製品名と台数（2つまで。3つ以上は「他N点」）
+                const prodPart = lotItems.slice(0, 2).map(p => `${String(p.productName || '').trim()}_${p.quantity || 1}pc`).join('_') + (lotItems.length > 2 ? `_他${lotItems.length - 2}点` : '');
+                let name = [yymm, '海外請求書', ST.pn, sup, prodPart].filter(Boolean).join('_').replace(/[\\/:*?"<>|\n\r]/g, '').replace(/_+/g, '_');
+                if (name.length > 100) name = name.slice(0, 100);
+                name += '.pdf';
                 const file = new File([out], name, { type: 'application/pdf' });
                 stampShowResult(file);
             } catch (e) {
