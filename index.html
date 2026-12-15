@@ -5533,7 +5533,8 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 productName: it.productName || '',
                 quantity: parseInt(it.quantity) || 1,
                 totalAmount: parseFloat(it.totalAmount) || 0,
-                supplierId: String(it.supplierId || d.supplierId || '')
+                supplierId: String(it.supplierId || d.supplierId || ''),
+                fromPI: !!it.fromPI
             }));
             renderPendingItems();
             const copy = document.querySelector('#projectModal .modal-copy');
@@ -5705,9 +5706,9 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                             </section>
 
                             <div class="modal-actions">
-                                <button onclick="closeProjectModal()" class="button-secondary whitespace-nowrap !px-3 sm:!px-4">キャンセル</button>
-                                <button onclick="saveOrderDraft()" id="draftBtn" class="button-secondary whitespace-nowrap !px-3 sm:!px-4" title="価格が決まっていなくても、ここまでの内容を残せます（在庫・支払いには何も作りません）">下書き保存</button>
-                                <button onclick="submitProjectForm()" id="submitBtn" class="button-primary whitespace-nowrap !px-3 sm:!px-4 flex-1 sm:flex-none" disabled>案件を登録（0製品）</button>
+                                <button onclick="closeProjectModal()" class="button-secondary whitespace-nowrap !px-2 sm:!px-4 flex-1 sm:flex-none">キャンセル</button>
+                                <button onclick="saveOrderDraft()" id="draftBtn" class="button-secondary whitespace-nowrap !px-2 sm:!px-4 flex-1 sm:flex-none" title="価格が決まっていなくても、ここまでの内容を残せます（在庫・支払いには何も作りません）">下書き保存</button>
+                                <button onclick="submitProjectForm()" id="submitBtn" class="button-primary whitespace-nowrap !px-2 sm:!px-4 flex-[1.6] sm:flex-none" disabled>案件を登録（0製品）</button>
                             </div>
                         </div>
                     </section>
@@ -5809,8 +5810,16 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 return `
                     <div class="flex items-center justify-between gap-3 p-2.5 mb-1.5 border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800">
                         <div class="flex-1 min-w-0">
-                            <p class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${item.productName}</p>
-                            <p class="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">${item.category} × ${item.quantity}</p>
+                            <input type="text" value="${escapeHtml(item.productName || '')}" placeholder="品名を入れてください" onchange="setPendingItemField(${i}, 'productName', this.value)"
+                                class="w-full text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent border border-transparent hover:border-slate-200 focus:border-blue-400 focus:bg-white dark:focus:bg-slate-700 rounded px-1 -mx-1 py-0.5 outline-none ${item.productName ? '' : 'border-rose-300 bg-rose-50'}">
+                            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                                <select onchange="setPendingItemField(${i}, 'category', this.value)" class="max-w-[9rem] text-[10px] bg-transparent border rounded px-1 py-0.5 ${item.category ? 'border-transparent hover:border-slate-200' : 'border-rose-300 bg-rose-50 text-rose-700'}">
+                                    ${item.category ? '' : '<option value="">種別を選ぶ</option>'}
+                                    ${[...document.querySelectorAll('#modalCategory option')].filter(o => o.value).map(o => `<option value="${o.value}" ${o.value === item.category ? 'selected' : ''}>${o.value}</option>`).join('')}
+                                </select>
+                                <span class="inline-flex items-center gap-0.5 whitespace-nowrap">×<input type="number" min="1" value="${item.quantity}" onchange="setPendingItemField(${i}, 'quantity', this.value)" class="w-10 text-[10px] bg-transparent border border-transparent hover:border-slate-200 focus:border-blue-400 rounded px-1 py-0.5 outline-none">台</span>
+                                ${item.fromPI ? '<span class="whitespace-nowrap px-1 rounded bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">PIから</span>' : ''}
+                            </div>
                         </div>
                         <div class="flex items-center gap-2">
                             ${item.totalAmount > 0
@@ -6043,6 +6052,10 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             }
             if (pendingItems.length === 0) {
                 alert('製品を追加してください');
+                return;
+            }
+            if (pendingItems.some(it => !String(it.productName || '').trim() || !it.category)) {
+                alert('品名か種別が入っていない製品があります。明細で入れてください');
                 return;
             }
             if (pendingItems.some(it => !it.supplierId)) {
@@ -6297,8 +6310,12 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                     if (/^\s*\d{1,3}\s?%/.test(r)) return;                 // 支払割合の行（50% $… など）は飛ばす
                     const amts = [...r.matchAll(money)].map(m => parseFloat(m[1].replace(/,/g, ''))).filter(v => v > 0);
                     if (!amts.length) return;
-                    if (/\btotal\b/i.test(r) && !/unit/i.test(r)) totals.push(Math.max(...amts));
-                    else lines.push({ amount: amts[amts.length - 1], unit: amts.length > 1 ? amts[0] : null, text: r.replace(money, '').replace(/\s+/g, ' ').trim().slice(0, 40) });
+                    if (/\btotal\b/i.test(r) && !/unit/i.test(r)) { totals.push(Math.max(...amts)); return; }
+                    const pre = r.slice(0, r.search(/(?:US\s?\$|USD\s?|\$)\s?[\d,]/i)).trim();
+                    const qm = pre.match(/(?:^|\s)(\d{1,4})\s*(?:pcs?|units?|sets?|台)?\s*$/i);
+                    const qty = qm ? parseInt(qm[1]) : null;
+                    const name = (qm ? pre.slice(0, qm.index) : pre).replace(/\s+/g, ' ').trim();
+                    lines.push({ amount: amts[amts.length - 1], unit: amts.length > 1 ? amts[0] : null, qty, name, text: r.replace(money, '').replace(/\s+/g, ' ').trim().slice(0, 40) });
                 });
                 PI.lines = lines;
                 PI.grand = totals.length ? Math.max(...totals) : (lines.length ? lines.reduce((s, l) => s + l.amount, 0) : null);
@@ -6326,6 +6343,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             chips.innerHTML = `
                 ${auto ? `<p class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mb-1.5">PIの行の順に、明細へ金額を入れました。違っていたら、欄を選んでから下の金額をタップしてください。</p>`
                        : `<p class="text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">価格の欄（または上の「金額」）を選んでから、金額をタップすると入ります。</p>`}
+                <button type="button" onclick="piImportLines()" class="w-full mb-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold py-2.5 active:scale-[.99] transition">PIの${PI.lines.length}行をそのまま明細に取り込む</button>
                 <div class="flex flex-wrap gap-1.5">
                     ${PI.lines.map((l, k) => `<button type="button" onclick="piUse(${l.amount})" class="pi-chip text-left rounded-lg border border-sky-200 dark:border-sky-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 hover:border-sky-500 hover:bg-sky-50 active:scale-[.98] transition">
                         <span class="block text-sm font-bold tabular-nums text-slate-900 dark:text-white">$${l.amount.toLocaleString()}</span>
@@ -6333,6 +6351,25 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                     ${PI.grand != null ? `<button type="button" onclick="piUse(${PI.grand})" class="pi-chip rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 px-2.5 py-1.5"><span class="block text-sm font-bold tabular-nums dark:text-white">$${PI.grand.toLocaleString()}</span><span class="block text-[10px] text-slate-500">PIの合計</span></button>` : ''}
                 </div>`;
         }
+        // PIの行を、そのまま明細にする（品名はサプライヤーの書き方のまま。あとで明細で直せる）
+        function piImportLines() {
+            const sid = document.getElementById('modalSupplierId').value;
+            if (!sid) { alert('先にサプライヤーを選んでください'); document.getElementById('modalSupplierId').focus(); return; }
+            if (pendingItems.length && !confirm(`いまの明細（${pendingItems.length}件）に、PIの${PI.lines.length}行を足しますか？`)) return;
+            rememberSupplierCfg();
+            const cat = document.getElementById('modalCategory').value || '';
+            PI.lines.forEach((l, k) => pendingItems.push({
+                category: cat, productName: l.name || `PIの品目${k + 1}`, quantity: l.qty || 1, totalAmount: l.amount, supplierId: sid, fromPI: true
+            }));
+            renderPendingItems();
+            document.getElementById('pendingItemsList')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        function setPendingItemField(i, key, v) {
+            if (!pendingItems[i]) return;
+            pendingItems[i][key] = key === 'quantity' ? (parseInt(v) || 1) : String(v || '').trim();
+            renderPendingItems();
+        }
+
         function piUse(v) {
             if (typeof PI.target === 'number' && pendingItems[PI.target]) { setPendingItemAmount(PI.target, v); PI.target = null; return; }
             const empty = pendingItems.findIndex(it => !(it.totalAmount > 0));
