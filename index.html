@@ -242,6 +242,8 @@
         }
         .project-action-button:hover { color: var(--ui-brand); border-color: color-mix(in srgb, var(--ui-brand) 45%, var(--ui-line)); background: var(--ui-brand-soft); }
         .project-action-button.is-danger { color: var(--ui-danger); }
+        .project-action-button.is-stamp { color: #be123c; border-color: #fecdd3; background: #fff1f2; }
+        .project-action-button.is-stamp:hover { color: #fff; background: #e11d48; border-color: #e11d48; }
         .project-action-button.is-danger:hover { border-color: color-mix(in srgb, var(--ui-danger) 45%, var(--ui-line)); background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface)); }
 
         /* Payment confirmation */
@@ -3142,6 +3144,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                                                     <div class="project-action-bar">
                                                         <button onclick="event.stopPropagation();editGroupDetails('${g.projectNumber}')" class="project-action-button">✎ 案件を編集</button>
                                                         ${isJPYGroup ? '' : `<button onclick="event.stopPropagation();copyGroupInvoiceText('${g.projectNumber}')" class="project-action-button">⧉ インボイス情報をコピー</button>`}
+                                                        ${isJPYGroup ? '' : `<button onclick="event.stopPropagation();openStampModal('${g.projectNumber}')" class="project-action-button is-stamp">㊞ PIに押印</button>`}
                                                         <button onclick="event.stopPropagation();openInventoryForProject('${g.projectNumber}')" class="project-action-button">□ 在庫を見る</button>
                                                         ${folderCache[g.projectNumber] ? `<a href="${folderCache[g.projectNumber]}" target="_blank" onclick="event.stopPropagation()" class="project-action-button">▰ Driveを開く</a>` : ''}
                                                         <button onclick="event.stopPropagation();deleteProjectGroup('${g.projectNumber}')" class="project-action-button is-danger">案件を削除</button>
@@ -6240,6 +6243,253 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
 
         // グループ用クリップボードコピー
         // 発注ロットが複数ある案件は、どのロット（PI）をコピーするか選ぶ
+
+        // ============================================================
+        // PIに押印（2026-12-15）
+        //   サプライヤーのPI（PDF）に、インボイス情報＋角印の札を置いて、注文書として返すPDFを作る
+        //   角印はドライブの「印影」フォルダから、ログインした人の権限で読む（公開ページには置かない）
+        // ============================================================
+        const STAMP_FILE_ID = '1kZfdCT7IhWCyjovspV28eI66_3oqc5zw'; // 印影/YS角印.png
+        const STAMP_RED = '#d8232a';
+        const ST = { pn: null, lot: null, pdfBytes: null, pdfDoc: null, pageIndex: 0, pageCount: 1, tagUrl: null, tagW: 1, tagH: 1, fx: 0.06, fy: 0.78, fw: 0.42, layout: 'side', stampImg: null, fileName: '' };
+
+        function loadScriptOnce(src, globalName) {
+            if (globalName && window[globalName]) return Promise.resolve();
+            return new Promise((resolve, reject) => {
+                const el = document.createElement('script');
+                el.src = src; el.onload = () => resolve(); el.onerror = () => reject(new Error('読み込めませんでした: ' + src));
+                document.head.appendChild(el);
+            });
+        }
+        async function ensurePdfLibs() {
+            await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            await loadScriptOnce('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', 'PDFLib');
+        }
+        async function loadStampImage() {
+            if (ST.stampImg) return ST.stampImg;
+            const token = gapi.client.getToken && gapi.client.getToken() ? gapi.client.getToken().access_token : '';
+            const res = await fetch(`https://www.googleapis.com/drive/v3/files/${STAMP_FILE_ID}?alt=media&supportsAllDrives=true`, { headers: { Authorization: 'Bearer ' + token } });
+            if (!res.ok) throw new Error(res.status === 404 || res.status === 403 ? '角印を読めません（「印影」フォルダを見る権限がありません）' : '角印を読み込めませんでした');
+            const url = URL.createObjectURL(await res.blob());
+            ST.stampImg = await new Promise((ok, ng) => { const im = new Image(); im.onload = () => ok(im); im.onerror = ng; im.src = url; });
+            return ST.stampImg;
+        }
+
+        // 札（文字＋角印）を1枚の画像にする。高解像度で作って、表示とPDFで同じものを使う
+        function drawStampTag() {
+            const lines = generateGroupInvoiceText(ST.pn, ST.lot).split('\n');
+            const S = 4, fs = 15 * S, lh = Math.round(fs * 1.38), pad = 4 * S;
+            const font = `${fs}px "Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP","MS Mincho",serif`;
+            const c = document.createElement('canvas'), x = c.getContext('2d');
+            x.font = font;
+            const textW = Math.ceil(Math.max(...lines.map(l => x.measureText(l).width)));
+            const textH = lines.length * lh;
+            const img = ST.stampImg;
+            const stampH = Math.round(Math.min(textH, lh * 5.2)), stampW = Math.round(stampH * img.width / img.height);
+            const gap = 6 * S;
+            if (ST.layout === 'side') { c.width = pad * 2 + textW + gap + stampW; c.height = pad * 2 + Math.max(textH, stampH); }
+            else { c.width = pad * 2 + Math.max(textW, stampW); c.height = pad * 2 + stampH + gap + textH; }
+            const y = c.getContext('2d');
+            y.font = font; y.fillStyle = STAMP_RED; y.textBaseline = 'top';
+            const tx = pad, ty = ST.layout === 'side' ? pad : pad + stampH + gap;
+            lines.forEach((l, i) => y.fillText(l, tx, ty + i * lh));
+            if (ST.layout === 'side') y.drawImage(img, pad + textW + gap, pad + Math.max(0, (textH - stampH) / 2), stampW, stampH);
+            else y.drawImage(img, c.width - pad - stampW, pad, stampW, stampH);
+            ST.tagUrl = c.toDataURL('image/png'); ST.tagW = c.width; ST.tagH = c.height;
+        }
+
+        function stampPrefKey() {
+            const g = projects.find(p => formatProjectNumber(p) === ST.pn && (p.orderBatch || 0) === (ST.lot || 0)) || projects.find(p => formatProjectNumber(p) === ST.pn);
+            return 'ysStampPos:' + (g ? g.supplierId : 'x');
+        }
+
+        async function openStampModal(projectNumber) {
+            const groupProjects = projects.filter(p => formatProjectNumber(p) === projectNumber);
+            const lots = [...new Set(groupProjects.map(p => p.orderBatch || 0))].sort((x, y) => x - y);
+            ST.pn = projectNumber; ST.lot = lots[lots.length - 1]; ST.pdfBytes = null; ST.pdfDoc = null; ST.pageIndex = 0;
+            document.getElementById('stampModal')?.remove();
+            const m = document.createElement('div');
+            m.id = 'stampModal';
+            m.innerHTML = `
+                <div class="fixed inset-0 z-50 bg-slate-900/70 flex items-stretch sm:items-center justify-center sm:p-4">
+                    <div class="bg-white dark:bg-slate-800 w-full sm:max-w-3xl sm:rounded-2xl flex flex-col max-h-screen sm:max-h-[94vh] overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center gap-3">
+                            <div class="min-w-0 flex-1">
+                                <p class="text-[11px] font-bold text-rose-600 tracking-wider">注文書として返すPDFをつくる</p>
+                                <h3 class="font-bold dark:text-white truncate">㊞ ${projectNumber} のPIに押印</h3>
+                            </div>
+                            <button onclick="closeModal('stampModal')" class="w-9 h-9 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500 text-xl" aria-label="閉じる">×</button>
+                        </div>
+                        <div class="overflow-y-auto p-4 space-y-3" id="stBody">
+                            ${lots.length > 1 ? `<div class="flex flex-wrap gap-2">${[...lots].reverse().map(b => `<button data-lot="${b}" onclick="stampPickLot(${b})" class="st-lot px-3 py-1.5 rounded-full border text-xs font-semibold">${b > 0 ? lotName(groupProjects.find(p => (p.orderBatch || 0) === b)) : '初回'}</button>`).join('')}</div>` : ''}
+                            <div class="rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 p-3">
+                                <p class="text-[11px] font-bold text-rose-700 dark:text-rose-300 mb-1">支払ナビの内容（PIの金額と合っているか確かめてください）</p>
+                                <pre id="stText" class="text-xs leading-relaxed whitespace-pre-wrap text-slate-800 dark:text-slate-100 font-sans"></pre>
+                            </div>
+                            <label class="block">
+                                <span class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">1. サプライヤーのPI（PDF）を選ぶ</span>
+                                <input type="file" accept="application/pdf,.pdf" onchange="stampLoadPdf(this.files[0])" class="block w-full text-sm file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-slate-900 file:text-white dark:file:bg-white dark:file:text-slate-900">
+                            </label>
+                            <div id="stEditor" class="hidden space-y-2">
+                                <p class="text-xs font-bold text-slate-600 dark:text-slate-300">2. 札を指でドラッグして、置く場所に動かす</p>
+                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                    <span id="stPageSel"></span>
+                                    <span class="inline-flex rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden">
+                                        <button onclick="stampSetLayout('side')" data-lay="side" class="st-lay px-2.5 py-1.5">文字｜角印</button>
+                                        <button onclick="stampSetLayout('stack')" data-lay="stack" class="st-lay px-2.5 py-1.5 border-l border-slate-200 dark:border-slate-600">角印／文字</button>
+                                    </span>
+                                    <label class="inline-flex items-center gap-2 flex-1 min-w-[160px]">大きさ
+                                        <input id="stSize" type="range" min="0.15" max="0.8" step="0.01" oninput="ST.fw=parseFloat(this.value);stampPlace()" class="flex-1 accent-rose-600">
+                                    </label>
+                                </div>
+                                <div id="stStage" class="relative w-full bg-slate-100 dark:bg-slate-900 rounded-lg overflow-hidden touch-none select-none shadow-inner">
+                                    <canvas id="stCanvas" class="block w-full h-auto"></canvas>
+                                    <img id="stTag" alt="札" draggable="false" class="absolute cursor-move outline outline-2 outline-dashed outline-rose-500/70 rounded-sm" style="touch-action:none">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="px-4 py-3 border-t border-slate-200 dark:border-slate-700 flex gap-2 justify-end">
+                            <button onclick="closeModal('stampModal')" class="button-secondary">キャンセル</button>
+                            <button id="stMake" onclick="stampMake()" disabled class="button-primary">押印したPDFをつくる</button>
+                        </div>
+                    </div>
+                </div>`;
+            document.body.appendChild(m);
+            stampPickLot(ST.lot);
+            try {
+                await Promise.all([ensurePdfLibs(), loadStampImage()]);
+            } catch (e) {
+                document.getElementById('stBody').insertAdjacentHTML('afterbegin', `<p class="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">${escapeHtml(e.message)}</p>`);
+            }
+        }
+
+        function stampPickLot(b) {
+            ST.lot = b;
+            document.querySelectorAll('.st-lot').forEach(el => {
+                const on = parseInt(el.dataset.lot) === b;
+                el.className = `st-lot px-3 py-1.5 rounded-full border text-xs font-semibold ${on ? 'bg-rose-600 text-white border-rose-600' : 'border-slate-300 text-slate-600 dark:text-slate-300'}`;
+            });
+            const t = document.getElementById('stText');
+            if (t) t.textContent = generateGroupInvoiceText(ST.pn, ST.lot);
+            if (ST.pdfDoc && ST.stampImg) { drawStampTag(); stampPlace(); }
+        }
+
+        async function stampLoadPdf(file) {
+            if (!file) return;
+            try {
+                await ensurePdfLibs(); await loadStampImage();
+                ST.fileName = file.name;
+                ST.pdfBytes = new Uint8Array(await file.arrayBuffer());
+                ST.pdfDoc = await pdfjsLib.getDocument({ data: ST.pdfBytes.slice() }).promise;
+                ST.pageCount = ST.pdfDoc.numPages; ST.pageIndex = ST.pageCount - 1;
+                // サプライヤーごとに、前に置いた場所を戻す
+                try { const pref = JSON.parse(localStorage.getItem(stampPrefKey()) || 'null'); if (pref) Object.assign(ST, pref); } catch (e) {}
+                document.getElementById('stSize').value = ST.fw;
+                document.querySelectorAll('.st-lay').forEach(el => { const on = el.dataset.lay === ST.layout; el.classList.toggle('bg-rose-600', on); el.classList.toggle('text-white', on); });
+                document.getElementById('stPageSel').innerHTML = ST.pageCount > 1
+                    ? `<select onchange="ST.pageIndex=parseInt(this.value);stampRender()" class="form-control !py-1 !text-xs">${Array.from({ length: ST.pageCount }, (_, i) => `<option value="${i}" ${i === ST.pageIndex ? 'selected' : ''}>${i + 1}ページ目</option>`).join('')}</select>` : '';
+                document.getElementById('stEditor').classList.remove('hidden');
+                drawStampTag();
+                await stampRender();
+                stampBindDrag();
+                document.getElementById('stMake').disabled = false;
+            } catch (e) {
+                console.error(e);
+                alert('PDFを開けませんでした：' + e.message);
+            }
+        }
+
+        async function stampRender() {
+            const page = await ST.pdfDoc.getPage(ST.pageIndex + 1);
+            const stage = document.getElementById('stStage');
+            const base = page.getViewport({ scale: 1 });
+            const scale = Math.min(2.5, (stage.clientWidth * (window.devicePixelRatio || 1)) / base.width);
+            const vp = page.getViewport({ scale });
+            const cv = document.getElementById('stCanvas');
+            cv.width = vp.width; cv.height = vp.height;
+            await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            stampPlace();
+        }
+
+        function stampPlace() {
+            const tag = document.getElementById('stTag'), cv = document.getElementById('stCanvas');
+            if (!tag || !cv || !ST.tagUrl) return;
+            const W = cv.clientWidth, H = cv.clientHeight;
+            const w = ST.fw * W, h = w * ST.tagH / ST.tagW;
+            ST.fx = Math.min(Math.max(ST.fx, 0), Math.max(0, 1 - w / W));
+            ST.fy = Math.min(Math.max(ST.fy, 0), Math.max(0, 1 - h / H));
+            if (tag.src !== ST.tagUrl) tag.src = ST.tagUrl;
+            Object.assign(tag.style, { width: w + 'px', height: h + 'px', left: ST.fx * W + 'px', top: ST.fy * H + 'px' });
+        }
+
+        function stampSetLayout(l) {
+            ST.layout = l;
+            document.querySelectorAll('.st-lay').forEach(el => { const on = el.dataset.lay === l; el.classList.toggle('bg-rose-600', on); el.classList.toggle('text-white', on); });
+            if (ST.stampImg) { drawStampTag(); stampPlace(); }
+        }
+
+        function stampBindDrag() {
+            const tag = document.getElementById('stTag'), cv = document.getElementById('stCanvas');
+            let start = null;
+            tag.onpointerdown = e => { e.preventDefault(); tag.setPointerCapture(e.pointerId); start = { x: e.clientX, y: e.clientY, fx: ST.fx, fy: ST.fy }; tag.classList.add('ring-4', 'ring-rose-300'); };
+            tag.onpointermove = e => { if (!start) return; ST.fx = start.fx + (e.clientX - start.x) / cv.clientWidth; ST.fy = start.fy + (e.clientY - start.y) / cv.clientHeight; stampPlace(); };
+            tag.onpointerup = tag.onpointercancel = () => { start = null; tag.classList.remove('ring-4', 'ring-rose-300'); };
+            window.addEventListener('resize', stampPlace);
+        }
+
+        async function stampMake() {
+            const btn = document.getElementById('stMake');
+            btn.disabled = true; btn.textContent = 'つくっています…';
+            try {
+                const { PDFDocument } = PDFLib;
+                const doc = await PDFDocument.load(ST.pdfBytes);
+                const page = doc.getPage(ST.pageIndex);
+                const rot = (page.getRotation().angle || 0) % 360;
+                const png = await doc.embedPng(ST.tagUrl);
+                const { width: pw, height: ph } = page.getSize();
+                // 画面で見ている向き（回転後）の座標から、PDFの座標へ
+                const vw = rot % 180 === 0 ? pw : ph, vh = rot % 180 === 0 ? ph : pw;
+                const w = ST.fw * vw, h = w * ST.tagH / ST.tagW;
+                const vx = ST.fx * vw, vyTop = ST.fy * vh;
+                let opts;
+                if (rot === 0) opts = { x: vx, y: ph - vyTop - h, width: w, height: h };
+                else if (rot === 90) opts = { x: vyTop + h, y: vx, width: w, height: h, rotate: PDFLib.degrees(90) };
+                else if (rot === 180) opts = { x: pw - vx, y: vyTop + h, width: w, height: h, rotate: PDFLib.degrees(180) };
+                else opts = { x: pw - vyTop - h, y: ph - vx, width: w, height: h, rotate: PDFLib.degrees(270) };
+                page.drawImage(png, opts);
+                const out = await doc.save();
+                // 次からこの会社は同じ場所に置く
+                localStorage.setItem(stampPrefKey(), JSON.stringify({ fx: ST.fx, fy: ST.fy, fw: ST.fw, layout: ST.layout }));
+                const d = new Date();
+                const yymm = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0');
+                const g = projects.find(p => formatProjectNumber(p) === ST.pn && (p.orderBatch || 0) === (ST.lot || 0));
+                const sup = g ? (suppliers.find(s => s.id === g.supplierId) || {}).name || '' : '';
+                const name = `${yymm}_海外請求書_${ST.pn}${sup ? '_' + sup : ''}.pdf`.replace(/[\\/:*?"<>|]/g, '');
+                const file = new File([out], name, { type: 'application/pdf' });
+                stampShowResult(file);
+            } catch (e) {
+                console.error(e);
+                alert('PDFをつくれませんでした：' + e.message);
+            } finally {
+                btn.disabled = false; btn.textContent = '押印したPDFをつくる';
+            }
+        }
+
+        function stampShowResult(file) {
+            const url = URL.createObjectURL(file);
+            const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+            window.__stampFile = file;
+            document.getElementById('stBody').insertAdjacentHTML('afterbegin', `
+                <div class="rounded-xl border-2 border-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 p-3 flex flex-wrap items-center gap-2">
+                    <p class="text-sm font-bold text-emerald-800 dark:text-emerald-200 flex-1 min-w-[180px]">できました：${escapeHtml(file.name)}</p>
+                    ${canShare ? `<button onclick="navigator.share({files:[window.__stampFile],title:window.__stampFile.name}).catch(()=>{})" class="button-primary !py-2">共有（WeChat・メールなど）</button>` : ''}
+                    <a href="${url}" download="${escapeHtml(file.name)}" class="button-secondary !py-2">保存</a>
+                    <a href="${url}" target="_blank" class="text-xs text-emerald-700 underline">開いて確認</a>
+                </div>`);
+            document.getElementById('stBody').scrollTop = 0;
+        }
+
         function copyGroupInvoiceText(projectNumber) {
             const groupProjects = projects.filter(p => formatProjectNumber(p) === projectNumber);
             if (groupProjects.length === 0) {
