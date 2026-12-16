@@ -25,6 +25,11 @@ const BACKUP_FOLDER_NAME = '調達データ バックアップ';
 const KEEP_DAYS = 30;
 
 function backupNow() {
+  try { backupRun_(); beat_('backup', true); }
+  catch (e) { beat_('backup', false, e); throw e; }
+}
+
+function backupRun_() {
   const folder = getBackupFolder_();
   const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
   BACKUP_TARGETS.forEach(function (t) {
@@ -73,4 +78,14 @@ function installTrigger() {
     .forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('backupNow').timeBased().everyDays(1).atHour(2).inTimezone('Asia/Tokyo').create();
   console.log('毎晩2時台の自動バックアップを設定しました');
+}
+
+// ---- 裏方の生存報告（AN-KANへ「動いた／失敗した」を知らせる。YSナビの「裏方」に出る）----
+function beat_(job, ok, err) {
+  try {
+    UrlFetchApp.fetch('https://an-kan-47228502594.asia-southeast1.run.app/api/heartbeat', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ job: job, ok: ok, error: err ? String(err && err.message || err) : '' })
+    });
+  } catch (e) { console.warn('生存報告を送れませんでした: ' + e); }
 }

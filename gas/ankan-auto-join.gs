@@ -16,6 +16,11 @@
 const PROJECT_RE = /(^|[^A-Za-z])(AD|SP|TS)[-\s]?\d+/i;
 
 function addAnkanToSpaces() {
+  try { addRun_(); beat_('auto-join', true); }
+  catch (e) { beat_('auto-join', false, e); throw e; }
+}
+
+function addRun_() {
   const props = PropertiesService.getScriptProperties();
   const done = JSON.parse(props.getProperty('DONE_SPACES') || '{}'); // 追加済みのスペース
 
@@ -47,6 +52,7 @@ function addAnkanToSpaces() {
 
   props.setProperty('DONE_SPACES', JSON.stringify(done));
   console.log('案件スペース ' + checked + ' 件 / 新しく追加 ' + added + ' / もともと参加 ' + already + ' / 失敗 ' + failed);
+  if (failed) throw new Error(failed + ' 件のスペースに参加できませんでした');
 }
 
 // 毎朝7時台に自動実行（一度だけ実行する）
@@ -62,4 +68,14 @@ function installTrigger() {
 function resetDone() {
   PropertiesService.getScriptProperties().deleteProperty('DONE_SPACES');
   console.log('記録を消しました');
+}
+
+// ---- 裏方の生存報告（AN-KANへ「動いた／失敗した」を知らせる。YSナビの「裏方」に出る）----
+function beat_(job, ok, err) {
+  try {
+    UrlFetchApp.fetch('https://an-kan-47228502594.asia-southeast1.run.app/api/heartbeat', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ job: job, ok: ok, error: err ? String(err && err.message || err) : '' })
+    });
+  } catch (e) { console.warn('生存報告を送れませんでした: ' + e); }
 }

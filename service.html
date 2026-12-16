@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>サービス案件 発行</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/ys-config.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { -webkit-tap-highlight-color: transparent; }
     </style>
@@ -75,9 +76,9 @@
     </div>
 
     <script>
-        const CLIENT_ID = '47228502594-hk66ecflb2s5iq02rim3o8j0j87d2p3c.apps.googleusercontent.com';
-        const SPREADSHEET_ID = '1-Sv1ci9aQ80d5U42lTa2_eWfDCpsp2HESIOpHkOaxQQ'; // 在庫データ（在庫ナビと同じ）
-        const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
+        const CLIENT_ID = YS.CLIENT_ID;
+        const SPREADSHEET_ID = YS.SHEETS.INV; // 在庫データ（在庫ナビと同じ）
+        const SCOPES = YS.SCOPES; // ほかのナビとログインを共有するため同じ権限
         const SHEET_NAME = '在庫';
         // チケットは物ではないので、発行したら最初からアーカイブに入れる（在庫の一覧に出さない。2026-11-30〜）
         //   支払ナビの販売案件・AN-KAN・ダッシュボードはアーカイブも読むので、つながりはそのまま
@@ -102,7 +103,7 @@
                 callback: (resp) => {
                     if (resp.error !== undefined) { setMsg('ログインに失敗しました', 'err'); return; }
                     accessToken = resp.access_token;
-                    sessionStorage.setItem('svcToken', accessToken);
+                    YS.saveToken(accessToken, resp.expires_in);
                     gapi.client.setToken({ access_token: accessToken });
                     onSignedIn();
                 },
@@ -115,7 +116,7 @@
                 document.getElementById('signinBtn').disabled = false;
                 document.getElementById('authLoading').classList.add('hidden');
                 // セッションに残っていれば自動で使う（無効なら手動ログインに戻る）
-                const saved = sessionStorage.getItem('svcToken');
+                const saved = YS.loadToken(); // ほかのナビでログイン済みならそのまま使う
                 if (saved) {
                     accessToken = saved;
                     gapi.client.setToken({ access_token: saved });
@@ -135,8 +136,9 @@
                 document.getElementById('formCard').classList.remove('hidden');
             } catch (e) {
                 console.error(e);
-                // 保存トークンが失効していた場合などは手動ログインに戻す
-                sessionStorage.removeItem('svcToken');
+                // 保存トークンが失効していた場合などは手動ログインに戻す（共有のログインは401のときだけ消す）
+                const st = e && (e.status || (e.result && e.result.error && e.result.error.code));
+                if (st === 401) YS.clearToken();
                 accessToken = null;
                 if (!silent) setMsg('接続に失敗しました。もう一度ログインしてください', 'err');
             }
@@ -242,7 +244,7 @@
                 const status = e && (e.status || (e.result && e.result.error && e.result.error.code));
                 if (status === 401) {
                     setMsg('セッションが切れました。ログインし直してください', 'err');
-                    sessionStorage.removeItem('svcToken');
+                    YS.clearToken();
                     accessToken = null;
                     document.getElementById('authGate').classList.remove('hidden');
                     document.getElementById('formCard').classList.add('hidden');

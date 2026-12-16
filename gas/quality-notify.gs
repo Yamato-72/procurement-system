@@ -30,8 +30,11 @@ function dailyNotify() {
   const now = new Date();
   const dow = Number(Utilities.formatDate(now, TZ, 'u')); // 1=月 … 7=日
   if (dow >= 6) return;                                    // 土日は送らない
-  const text = buildMessage_(now);
-  if (text) post_(text);
+  try {
+    const text = buildMessage_(now);
+    if (text) post_(text);
+    beat_('quality-notify', true);
+  } catch (e) { beat_('quality-notify', false, e); throw e; }
 }
 
 function testNotify() {
@@ -124,3 +127,13 @@ function toYmd_(v) {
   return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
 }
 function addMonths_(d, n) { const x = new Date(d + 'T00:00:00+09:00'); x.setMonth(x.getMonth() + n); return ymd_(x); }
+
+// ---- 裏方の生存報告（AN-KANへ「動いた／失敗した」を知らせる。YSナビの「裏方」に出る）----
+function beat_(job, ok, err) {
+  try {
+    UrlFetchApp.fetch('https://an-kan-47228502594.asia-southeast1.run.app/api/heartbeat', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ job: job, ok: ok, error: err ? String(err && err.message || err) : '' })
+    });
+  } catch (e) { console.warn('生存報告を送れませんでした: ' + e); }
+}

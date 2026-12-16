@@ -207,6 +207,22 @@ a.row2:hover{background:#fff}
 .bottom .lg{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .bottom i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:0}
 .bottom button{background:none;border:0;color:inherit;padding:0;text-decoration:underline;font:inherit;letter-spacing:inherit;text-transform:inherit}
+/* 裏方（GASの自動処理）の状態。正常なら小さく、止まったら赤く光る */
+.bs{position:relative;display:inline-flex;align-items:center}
+.bottom .bs>button{text-decoration:none;display:inline-flex;align-items:center;gap:7px;padding:3px 9px;border-radius:999px;transition:background .2s,color .2s}
+.bottom .bs>button:hover{background:#d8d6cf;color:var(--ink)}
+.bs .bl{width:8px;height:8px;border-radius:50%;background:#9c9a92}
+.bs.ok .bl{background:#2fbf71;box-shadow:0 0 6px rgba(47,191,113,.6)}
+.bs.bad>button{background:var(--r);color:#fff;box-shadow:0 0 14px rgba(255,74,61,.45)}
+.bs.bad .bl{background:#fff;animation:pulse 1.6s ease-in-out infinite}
+.bs .bp{position:absolute;right:0;bottom:calc(100% + 10px);width:340px;max-width:86vw;background:#161616;color:#eceae4;border-radius:12px;padding:12px 14px;box-shadow:0 14px 36px rgba(0,0,0,.3);text-transform:none;letter-spacing:0;font-family:'Zen Kaku Gothic New',system-ui,sans-serif;font-size:12.5px;z-index:30}
+.bs .bp h4{margin:0 0 8px;font-size:12px;color:#9c9a92;font-weight:700;letter-spacing:.08em}
+.bs .bp .j{display:grid;grid-template-columns:10px 1fr auto;gap:4px 9px;align-items:baseline;padding:7px 0;border-top:1px solid #2a2a28}
+.bs .bp .j:first-of-type{border-top:0}
+.bs .bp .j i{width:8px;height:8px;border-radius:50%;margin:0;align-self:center}
+.bs .bp .j .t{color:#9c9a92;font-size:11px;white-space:nowrap}
+.bs .bp .j .why{grid-column:2/4;color:#ff8a80;font-size:11.5px}
+.bs .bp .j .why.u{color:#9c9a92}
 
 @media (max-width:900px){
   .page{padding:20px 16px 28px;justify-content:flex-start}
@@ -330,16 +346,17 @@ a.row2:hover{background:#fff}
 
   <div class="bottom mono">
     <span class="lg"><span><i style="background:var(--y)"></i>黄＝やることあり</span><span><i style="background:var(--r)"></i>赤＝不具合・遅れ</span><span class="kb">1–6 で開く　/ で探す</span></span>
-    <span><span id="upd">—</span>　<button type="button" id="reload">今すぐ更新</button></span>
+    <span style="display:inline-flex;align-items:center;gap:14px"><span class="bs" id="bs" hidden><button type="button" id="bsBtn" aria-expanded="false" aria-controls="bsPop"><span class="bl"></span><span id="bsTxt">裏方</span></button><div class="bp" id="bsPop" hidden></div></span><span><span id="upd">—</span>　<button type="button" id="reload">今すぐ更新</button></span></span>
   </div>
 </div>
 
+<script src="assets/ys-config.js"></script>
 <script src="https://yamato-72.github.io/ys-tools/nouki-rules.js"></script>
 <script>
-const IS_TEST = new URLSearchParams(location.search).has('test');
-const INV_ID = IS_TEST ? '1VwfwgSgfCN3CsO-L2kwtfqggy5sW9eMIGW8bGczxcFE' : '1-Sv1ci9aQ80d5U42lTa2_eWfDCpsp2HESIOpHkOaxQQ';
-const ANKAN_API = 'https://an-kan-47228502594.asia-southeast1.run.app/api/dashboard/external-summary';
-const CLIENT_ID = '47228502594-hk66ecflb2s5iq02rim3o8j0j87d2p3c.apps.googleusercontent.com';
+const IS_TEST = YS.IS_TEST;
+const INV_ID = YS.SHEETS.INV;
+const ANKAN_API = YS.ANKAN + '/api/dashboard/external-summary';
+const CLIENT_ID = YS.CLIENT_ID;
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.readonly'; // ほかのナビと同じ権限（ログイン共有のため）
 const WH = ['在庫中', '検品待ち', '引当済', '不良品'];
 const $ = id => document.getElementById(id);
@@ -491,6 +508,7 @@ async function loadNumbers() {
   if (!token) { $('login').style.display = 'flex'; showApps(false); $('upd').textContent = '未ログイン'; return; }
   $('login').style.display = 'none'; showApps(true);
   $('upd').textContent = '読み込み中…';
+  loadBackstage(token); // 数字が読めなくても、裏方の状態は出す
   try {
     const [invRows, projRows] = await sheets(INV_ID, ['在庫!A2:Q', '案件!A2:Q'], token);
     const c = compute(invRows, projRows, new Date());
@@ -508,6 +526,34 @@ async function loadNumbers() {
     console.error(e); $('upd').textContent = '数字を読めませんでした';
   }
 }
+/* ---------- 裏方（GASの自動処理）が止まっていないか ---------- */
+/*   AN-KANに集めた「最後に動いた時刻」を見て、止まっていたら下の帯で赤く光らせる（メールは増やさない） */
+const BS_COLOR = { ok: '#2fbf71', stopped: '#ff4a3d', error: '#ff4a3d', unknown: '#6b6a64' };
+function agoWord(iso) {
+  if (!iso) return '—';
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 60) return m + '分前';
+  if (m < 60 * 24) return Math.round(m / 60) + '時間前';
+  return Math.round(m / 1440) + '日前';
+}
+async function loadBackstage(token) {
+  try {
+    const res = await fetch(YS.ANKAN + '/api/heartbeat', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) return;
+    const jobs = (await res.json()).jobs || [];
+    const bad = jobs.filter(j => j.state === 'stopped' || j.state === 'error');
+    const unk = jobs.filter(j => j.state === 'unknown');
+    const wrap = $('bs');
+    wrap.hidden = false;
+    wrap.className = 'bs ' + (bad.length ? 'bad' : (unk.length === jobs.length ? '' : 'ok'));
+    $('bsTxt').textContent = bad.length ? `裏方 ${bad.length}つ止まっています` : '裏方 正常';
+    $('bsPop').innerHTML = '<h4>裏方の自動処理（最後に正常に動いた時刻）</h4>' + jobs.map(j => `
+      <div class="j"><i style="background:${BS_COLOR[j.state]}"></i><span>${esc(j.label)}</span><span class="t">${j.okAt ? agoWord(j.okAt) : '—'}</span>
+      ${j.state === 'ok' ? '' : `<span class="why${j.state === 'unknown' ? ' u' : ''}">${esc(j.reason)}${j.state === 'unknown' ? '' : `（${esc(j.where)}）`}</span>`}</div>`).join('');
+  } catch (e) { /* 読めなくても入口としては使える */ }
+}
+$('bsBtn').addEventListener('click', e => { e.stopPropagation(); const p = $('bsPop'); p.hidden = !p.hidden; $('bsBtn').setAttribute('aria-expanded', String(!p.hidden)); });
+document.addEventListener('click', e => { if (!e.target.closest('#bs')) { $('bsPop').hidden = true; $('bsBtn').setAttribute('aria-expanded', 'false'); } });
 async function loadAnkan() {
   try {
     const res = await fetch(ANKAN_API); if (!res.ok) return;
@@ -615,7 +661,7 @@ async function loadWidgets(token) {
 }
 
 /* ---------- 翻訳の小窓（AN-KANの翻訳窓口を通してGoogle翻訳を使う） ---------- */
-const TRANSLATE_API = 'https://an-kan-47228502594.asia-southeast1.run.app/api/translate';
+const TRANSLATE_API = YS.ANKAN + '/api/translate';
 const trIn = $('trIn'), trOut = $('trOut'), trCp = $('trCp');
 let trPick = null, trTimer = null, trSeq = 0, trText = '';
 const hasKana = t => /[\u3040-\u30ff]/.test(t);

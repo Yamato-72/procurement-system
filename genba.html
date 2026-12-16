@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>YS製品ナビ</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23ea580c'/><path d='M10 22 L16 9 L22 22 Z' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linejoin='round'/></svg>">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/ys-config.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
     <script>tailwind.config = { darkMode: 'class' }</script>
     <style> body { -webkit-tap-highlight-color: transparent; } </style>
     <style>
@@ -565,10 +566,10 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
 
     <script>
         // ===== 設定 =====
-        const CLIENT_ID = '47228502594-hk66ecflb2s5iq02rim3o8j0j87d2p3c.apps.googleusercontent.com';
-        const SPREADSHEET_ID = '1SlQp1j4WKkud47UgVq2VJrWu_miEd-oJ3yhKokJaOyM'; // YS製品ナビ 専用シート
+        const CLIENT_ID = YS.CLIENT_ID;
+        const SPREADSHEET_ID = YS.SHEETS.GENBA; // YS製品ナビ 専用シート
         const SHEET_NAME = 'マニュアル';
-        const SCOPES = 'https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/presentations.readonly'; // シート・スライドとも読み取りのみ
+        const SCOPES = YS.SCOPES; // ほかのナビとログインを共有するため同じ権限（スライドの読み取りもこの権限でできる）
 
         // 用途の表示色（これ以外はグレー）
         // 用途（6つ固定）。この順でチップ表示・カード内訳を並べる
@@ -618,7 +619,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 callback: (resp) => {
                     if (resp.error !== undefined) { setAuthMsg('ログインに失敗しました', true); return; }
                     accessToken = resp.access_token;
-                    sessionStorage.setItem('genbaToken', accessToken);
+                    YS.saveToken(accessToken, resp.expires_in);
                     gapi.client.setToken({ access_token: accessToken });
                     onSignedIn();
                 },
@@ -629,7 +630,7 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
             if (!(gapiInited && gisInited)) return;
             document.getElementById('signinBtn').disabled = false;
             setAuthMsg('');
-            const saved = sessionStorage.getItem('genbaToken');
+            const saved = YS.loadToken(); // ほかのナビでログイン済みならそのまま使う
             if (saved) {
                 accessToken = saved;
                 gapi.client.setToken({ access_token: saved });
@@ -655,7 +656,9 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
                 renderProducts();
             } catch (e) {
                 console.error(e);
-                sessionStorage.removeItem('genbaToken');
+                // 共有のログインは「期限切れ（401）」のときだけ消す。ほかの失敗でほかのナビまでログアウトさせない
+                const st = e && (e.status || (e.result && e.result.error && e.result.error.code));
+                if (st === 401) YS.clearToken();
                 accessToken = null;
                 if (!silent) setAuthMsg('読み込みに失敗しました。もう一度ログインしてください', true);
             }
