@@ -1,6 +1,6 @@
 // ============================================================
 // AN-KANを定期的に呼ぶ係（Drive・チャットには触らない。声をかけるだけ）
-//   1) 図面・PL/CI通知：10分おき。案件フォルダに入った図面・PL/CIを案件スペースへ
+//   1) 図面・PL/CI通知：2時間おき。案件フォルダに入った図面・PL/CIを案件スペースへ
 //   2) 連携の見張り：平日の朝8時半ごろ。ずれや止まりがあるときだけ「システム見張り」スペースへ
 //      AN-KAN自体が返事をしないときは、このGASから和田さんにメールで知らせる
 //
@@ -17,8 +17,8 @@ function checkDrawings() {
 }
 
 function installDrawingTrigger() {
-  replaceTrigger_('checkDrawings', function (b) { return b.everyMinutes(10); });
-  console.log('図面・PL/CI通知：10分おきのトリガーを設定しました');
+  replaceTrigger_('checkDrawings', function (b) { return b.everyHours(2); });
+  console.log('図面・PL/CI通知：2時間おきのトリガーを設定しました');
 }
 
 function checkWatch() {
