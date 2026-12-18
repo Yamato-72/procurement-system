@@ -1350,7 +1350,8 @@ html.theme-q:not(.dark) .border-lime-700 { border-color: #d6d6d2 !important; }
 
         function handleSignoutClick() {
             if (accessToken) {
-                google.accounts.oauth2.revoke(accessToken);
+                // ログアウトはこの端末の保存を消すだけ。Googleへの「許可の取り消し(revoke)」はしない
+                // （取り消すと、同じGoogle Cloudプロジェクトにある AN-KAN のChatスペース作成の許可まで消える：2026-12 に実際に起きた）
                 clearSharedToken();
                 accessToken = null;
             }

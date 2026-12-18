@@ -323,7 +323,7 @@ function init(){
  });
 }
 $('login-btn').onclick=()=>tokenClient&&tokenClient.requestAccessToken({prompt:''});
-$('logout').onclick=()=>{const t=gapi.client.getToken();if(t)google.accounts.oauth2.revoke(t.access_token);gapi.client.setToken('');try{localStorage.removeItem('googleAccessToken');localStorage.removeItem('tokenExpiresAt')}catch(e){}showLogin()};
+$('logout').onclick=()=>{const t=gapi.client.getToken();/* 許可の取り消し(revoke)はしない：同じプロジェクトのAN-KANのChat許可まで消えるため */gapi.client.setToken('');try{localStorage.removeItem('googleAccessToken');localStorage.removeItem('tokenExpiresAt')}catch(e){}showLogin()};
 function authFail(e){const s=e&&(e.status||(e.result&&e.result.error&&e.result.error.code));if(s===401){try{localStorage.removeItem('googleAccessToken');localStorage.removeItem('tokenExpiresAt')}catch(x){}showLogin();return true}if(s===403){showLogin();return true}return false}
 
 // ===== シート読み書き =====
